@@ -6,17 +6,13 @@ import com.hireblind.processing.dto.CampaignResponse;
 import com.hireblind.processing.dto.LlmResponse;
 import com.hireblind.processing.entity.*;
 import com.hireblind.processing.repository.*;
-import com.hireblind.processing.security.JwtUtil;
 import com.hireblind.processing.security.ResumeTextSanitizer;
 import com.hireblind.processing.security.LlmResponseValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -26,6 +22,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Turns ingested email messages into scored, anonymised submissions.
+ *
+ * <p>Each persistence step runs in its own explicit transaction (via {@link TransactionTemplate}),
+ * while slow external calls (campaign-service, the LLM) happen outside any transaction.
+ */
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -39,24 +41,16 @@ public class SubmissionProcessingService {
     private final AnonymizedProfileRepository profileRepository;
     private final ScoringResultRepository scoringRepository;
     private final LlmClientService llmClientService;
-    private final JwtUtil jwtUtil;
     private final ObjectMapper objectMapper;
     private final ResumeTextSanitizer resumeTextSanitizer;
     private final LlmResponseValidator llmResponseValidator;
     private final AuditClient auditClient;
-    private final WebClient.Builder webClientBuilder;
+    private final CampaignClient campaignClient;
+    private final TransactionTemplate transactionTemplate;
 
-    @Value("${campaign.service.url}")
-    private String campaignServiceUrl;
-
-    // Hardcoded default campaign ID from seeder
-    private static final UUID DEFAULT_CAMPAIGN_ID = UUID.fromString("a1b2c3d4-e5f6-7890-abcd-ef1234567890");
-
-    @Scheduled(fixedDelay = 60000) // Run every minute
+    @Scheduled(fixedDelayString = "${processing.pending-poll-interval-ms:60000}")
     public void processPendingMessages() {
-        List<IncomingMessage> pending = incomingMessageRepository.findAll().stream()
-                .filter(m -> "PENDING".equals(m.getStatus()))
-                .toList();
+        List<IncomingMessage> pending = incomingMessageRepository.findByStatus("PENDING");
 
         if (pending.isEmpty()) return;
 
@@ -73,40 +67,22 @@ public class SubmissionProcessingService {
     public void processSingleMessage(IncomingMessage message) {
         log.info("Starting processing for message: {}", message.getId());
 
-        // 1. Fetch Active Campaigns and Perform Matching
-        UUID matchedCampaignId = null;
-        try {
-            List<CampaignResponse> activeCampaigns = fetchActiveCampaigns();
-            if (activeCampaigns != null && !activeCampaigns.isEmpty()) {
-                String matchResponse = llmClientService.matchCampaign(message.getExtractedText(), activeCampaigns);
-                LlmClientService.CampaignMatchResult matchResult = llmClientService.parseCampaignMatchResponse(matchResponse);
-                if (matchResult.matched_campaign_id() != null && 
-                    ("HIGH".equals(matchResult.confidence()) || "MEDIUM".equals(matchResult.confidence()))) {
-                    matchedCampaignId = UUID.fromString(matchResult.matched_campaign_id());
-                    log.info("Message {} matched with campaign {} (confidence: {})", 
-                            message.getId(), matchedCampaignId, matchResult.confidence());
-                } else {
-                    log.warn("No confident campaign match for message {} — saved as unassigned", message.getSourceMessageId());
-                }
-            } else {
-                log.warn("No active campaigns found in campaign-service — message {} saved as unassigned", message.getSourceMessageId());
-            }
-        } catch (Exception e) {
-            log.error("Failed to perform campaign matching for message: {}, defaulting to unassigned: {}", message.getId(), e.getMessage());
-        }
+        // 1. Match against the owning tenant's active campaigns only
+        CampaignResponse matchedCampaign = matchCampaign(message);
+        UUID matchedCampaignId = matchedCampaign != null ? matchedCampaign.getId() : null;
 
         // 2. Pre-process text sanitization
         ResumeTextSanitizer.SanitizationResult sanitization = resumeTextSanitizer.sanitize(message.getExtractedText());
 
         // 3. Initialize Submission and Attempt in their own transaction
-        SubmissionAndAttempt init = initiateSubmission(message, matchedCampaignId, sanitization);
+        SubmissionAndAttempt init = transactionTemplate.execute(
+                tx -> initiateSubmission(message, matchedCampaignId, sanitization));
         Submission submission = init.submission();
         ProcessingAttempt attempt = init.attempt();
 
         try {
-            if (matchedCampaignId != null) {
-                // 4. Fetch Campaign Details (Outside DB transaction)
-                CampaignResponse campaign = fetchCampaignDetails(matchedCampaignId);
+            if (matchedCampaign != null) {
+                CampaignResponse campaign = matchedCampaign;
 
                 // 5. Call LLM with Sanitized text
                 LlmResponse llmResult = llmClientService.parseResume(
@@ -118,7 +94,8 @@ public class SubmissionProcessingService {
                 LlmResponseValidator.ValidationResult validation = llmResponseValidator.validate(llmResult, campaign.getRequiredSkills());
 
                 // 7. Persist Successful Result in its own transaction
-                persistSuccessfulResult(message, submission, attempt, llmResult, sanitization, validation);
+                transactionTemplate.executeWithoutResult(
+                        tx -> persistSuccessfulResult(message, submission, attempt, llmResult, sanitization, validation));
 
                 // 8. Secure Audit Flagging Event
                 boolean isSuspicious = sanitization.contentRemoved() || validation.suspicious();
@@ -133,24 +110,21 @@ public class SubmissionProcessingService {
                             "originalHash", sanitization.originalHash(),
                             "sanitizedHash", sanitization.sanitizedHash()
                     );
-                    auditClient.logEvent(
-                            "SUBMISSION_FLAGGED_SUSPICIOUS",
-                            "processing-service",
-                            matchedCampaignId,
-                            submission.getId(),
-                            auditMetadata
-                    );
+                    auditClient.record(AuditClient.Event
+                            .bySystem(submission.getTenantId(), "SUBMISSION_FLAGGED_SUSPICIOUS", "SUBMISSION", submission.getId())
+                            .withMetadata(auditMetadata));
                 }
             } else {
                 // 3. Save as unassigned, mark processing completed with no profile/score
-                persistUnassignedResult(message, submission, attempt, sanitization);
+                transactionTemplate.executeWithoutResult(
+                        tx -> persistUnassignedResult(message, submission, attempt, sanitization));
             }
 
         } catch (Exception e) {
             log.error("Error during processing for message: {}, submission {}: {}", 
                     message.getId(), submission.getId(), e.getMessage(), e);
             // 5. Persist Failed Result in its own transaction
-            persistFailedResult(message, submission, attempt, e);
+            transactionTemplate.executeWithoutResult(tx -> persistFailedResult(message, submission, attempt, e));
         }
     }
 
@@ -169,8 +143,46 @@ public class SubmissionProcessingService {
         return "Candidate " + adjectives[adjIndex] + " " + nouns[nounIndex];
     }
 
-    @Transactional
-    public SubmissionAndAttempt initiateSubmission(IncomingMessage message, UUID campaignId, ResumeTextSanitizer.SanitizationResult sanitization) {
+    /**
+     * Returns the campaign the LLM matched with sufficient confidence, provided it is one of
+     * the message tenant's own active campaigns; otherwise {@code null} (unassigned).
+     */
+    private CampaignResponse matchCampaign(IncomingMessage message) {
+        if (message.getTenantId() == null) {
+            log.warn("Message {} has no tenant; saving as unassigned", message.getId());
+            return null;
+        }
+        try {
+            List<CampaignResponse> activeCampaigns = campaignClient.listActive(message.getTenantId());
+            if (activeCampaigns.isEmpty()) {
+                log.info("No active campaigns for tenant {}; message {} saved as unassigned", message.getTenantId(), message.getId());
+                return null;
+            }
+            String matchResponse = llmClientService.matchCampaign(message.getExtractedText(), activeCampaigns);
+            LlmClientService.CampaignMatchResult result = llmClientService.parseCampaignMatchResponse(matchResponse);
+            boolean confident = "HIGH".equals(result.confidence()) || "MEDIUM".equals(result.confidence());
+            if (result.matched_campaign_id() == null || !confident) {
+                log.info("No confident campaign match for message {}; saved as unassigned", message.getId());
+                return null;
+            }
+            // Never trust an id from model output: it must be one of the campaigns we offered.
+            CampaignResponse matched = activeCampaigns.stream()
+                    .filter(c -> c.getId().toString().equalsIgnoreCase(result.matched_campaign_id().trim()))
+                    .findFirst()
+                    .orElse(null);
+            if (matched == null) {
+                log.warn("LLM returned an unknown campaign id for message {}; saved as unassigned", message.getId());
+                return null;
+            }
+            log.info("Message {} matched campaign {} (confidence: {})", message.getId(), matched.getId(), result.confidence());
+            return matched;
+        } catch (Exception e) {
+            log.error("Campaign matching failed for message {}; saved as unassigned: {}", message.getId(), e.getMessage());
+            return null;
+        }
+    }
+
+    SubmissionAndAttempt initiateSubmission(IncomingMessage message, UUID campaignId, ResumeTextSanitizer.SanitizationResult sanitization) {
         // Set hashes on Ingestion Message
         message.setRawExtractedTextHash(sanitization.originalHash());
         message.setSanitizedTextHash(sanitization.sanitizedHash());
@@ -178,13 +190,9 @@ public class SubmissionProcessingService {
 
         // 1. Create Submission
         Submission submission = new Submission();
+        submission.setTenantId(message.getTenantId());
         submission.setCampaignId(campaignId);
         submission.setCandidateLabel(generatePseudonym(message.getId()));
-        
-        String[] statesList = {"Karnataka", "Maharashtra", "Telangana", "Delhi", "Tamil Nadu", "Haryana", "Uttar Pradesh", "West Bengal", "Gujarat"};
-        long mostSig = message.getId().getMostSignificantBits();
-        int stateIndex = Math.abs((int) (mostSig % statesList.length));
-        submission.setState(statesList[stateIndex]);
 
         submission.setSourceMessageId(message.getSourceMessageId());
         submission.setReceivedAt(message.getReceivedAt().toInstant());
@@ -213,8 +221,7 @@ public class SubmissionProcessingService {
         return new SubmissionAndAttempt(submission, attempt);
     }
 
-    @Transactional
-    public void persistSuccessfulResult(
+    void persistSuccessfulResult(
             IncomingMessage message,
             Submission submission,
             ProcessingAttempt attempt,
@@ -305,8 +312,7 @@ public class SubmissionProcessingService {
         log.info("Successfully processed and saved submission: {}", submission.getId());
     }
 
-    @Transactional
-    public void persistFailedResult(IncomingMessage message, Submission submission, ProcessingAttempt attempt, Exception exception) {
+    void persistFailedResult(IncomingMessage message, Submission submission, ProcessingAttempt attempt, Exception exception) {
         attempt.setStatus("FAILED");
         attempt.setErrorMessage(exception.getMessage());
         processingAttemptRepository.save(attempt);
@@ -320,36 +326,7 @@ public class SubmissionProcessingService {
         log.info("Recorded processing failure in database for submission: {}", submission.getId());
     }
 
-    private CampaignResponse fetchCampaignDetails(UUID campaignId) {
-        String token = jwtUtil.generateToken("processing-service", "ADMIN");
-        WebClient client = webClientBuilder.baseUrl(campaignServiceUrl).build();
-
-        return client.get()
-                .uri("/campaigns/{id}", campaignId)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                .retrieve()
-                .bodyToMono(CampaignResponse.class)
-                .block();
-    }
-
-    private List<CampaignResponse> fetchActiveCampaigns() {
-        String token = jwtUtil.generateToken("processing-service", "ADMIN");
-        WebClient client = webClientBuilder.baseUrl(campaignServiceUrl).build();
-
-        return client.get()
-                .uri(uriBuilder -> uriBuilder
-                        .path("/campaigns")
-                        .queryParam("status", "ACTIVE")
-                        .build())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                .retrieve()
-                .bodyToFlux(CampaignResponse.class)
-                .collectList()
-                .block();
-    }
-
-    @Transactional
-    public void persistUnassignedResult(
+    void persistUnassignedResult(
             IncomingMessage message,
             Submission submission,
             ProcessingAttempt attempt,

@@ -1,6 +1,8 @@
 package com.hireblind.processing.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hireblind.processing.dto.ApplicationRequest;
+import com.hireblind.processing.dto.CampaignResponse;
 import com.hireblind.processing.dto.SubmissionResponse;
 import com.hireblind.processing.entity.ProcessingStatus;
 import com.hireblind.processing.entity.Submission;
@@ -8,140 +10,185 @@ import com.hireblind.processing.repository.AnonymizedProfileRepository;
 import com.hireblind.processing.repository.CandidateNoteRepository;
 import com.hireblind.processing.repository.ScoringResultRepository;
 import com.hireblind.processing.repository.SubmissionRepository;
+import com.hireblind.processing.security.AuthenticatedUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.web.client.RestTemplate;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class SubmissionServicePrivacyTest {
 
+    private static final UUID TENANT = UUID.randomUUID();
+
+    @TempDir
+    Path storageDir;
+
     private SubmissionRepository submissionRepository;
-    private ScoringResultRepository scoringRepository;
-    private RestTemplate restTemplate;
+    private CampaignClient campaignClient;
+    private AuditClient auditClient;
     private SubmissionService submissionService;
 
     @BeforeEach
     void setUp() {
         submissionRepository = mock(SubmissionRepository.class);
-        scoringRepository = mock(ScoringResultRepository.class);
-        restTemplate = mock(RestTemplate.class);
+        campaignClient = mock(CampaignClient.class);
+        auditClient = mock(AuditClient.class);
         submissionService = new SubmissionService(
                 submissionRepository,
                 mock(AnonymizedProfileRepository.class),
-                scoringRepository,
+                mock(ScoringResultRepository.class),
                 mock(CandidateNoteRepository.class),
-                new ObjectMapper(),
-                mock(com.hireblind.processing.security.JwtUtil.class),
-                "http://audit-service",
-                restTemplate
-        );
+                campaignClient,
+                auditClient,
+                new ResumeStorage(storageDir.toString()),
+                new ObjectMapper());
     }
 
     @Test
-    void unrevealedSubmissionResponseMasksDirectPiiAndUrls() {
-        UUID submissionId = UUID.randomUUID();
-        Submission submission = baseSubmission(submissionId, ProcessingStatus.COMPLETED);
+    void unrevealedSubmissionMasksDirectPiiAndUrlsEvenForAdmins() {
+        Submission submission = stored(ProcessingStatus.COMPLETED);
 
-        when(submissionRepository.findById(submissionId)).thenReturn(Optional.of(submission));
-
-        SubmissionResponse response = submissionService.getById(submissionId, false);
+        SubmissionResponse response = submissionService.getById(submission.getId(), user("ADMIN"));
 
         assertNull(response.candidateName());
         assertNull(response.candidateEmail());
         assertNull(response.phone());
         assertNull(response.linkedinUrl());
+        assertNull(response.resumeUrl());
         assertTrue(response.extractedUrlsJson().contains("[REDACTED]"));
         assertFalse(response.extractedUrlsJson().contains("alex-candidate"));
+    }
+
+    @Test
+    void revealedSubmissionShowsPiiToOwner() {
+        Submission submission = stored(ProcessingStatus.REVEALED);
+
+        SubmissionResponse response = submissionService.getById(submission.getId(), user("OWNER"));
+
+        assertEquals("Alex Candidate", response.candidateName());
+        assertEquals("alex@example.com", response.candidateEmail());
+        assertEquals("INSTRUCTION_OVERRIDE", response.flagReason());
+    }
+
+    @Test
+    void revealedSubmissionStaysMaskedForRecruiters() {
+        Submission submission = stored(ProcessingStatus.REVEALED);
+
+        SubmissionResponse response = submissionService.getById(submission.getId(), user("RECRUITER"));
+
+        assertNull(response.candidateName());
         assertNull(response.flagReason());
     }
 
     @Test
-    void revealedSubmissionResponseCanIncludeDirectPii() {
-        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
-                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                        "admin-user", null, java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))
-                )
-        );
-        try {
-            UUID submissionId = UUID.randomUUID();
-            Submission submission = baseSubmission(submissionId, ProcessingStatus.REVEALED);
+    void anotherTenantsSubmissionIsNotFound() {
+        UUID foreign = UUID.randomUUID();
+        when(submissionRepository.findByIdAndTenantId(foreign, TENANT)).thenReturn(Optional.empty());
 
-            when(submissionRepository.findById(submissionId)).thenReturn(Optional.of(submission));
+        assertThrows(NoSuchElementException.class, () -> submissionService.getById(foreign, user("ADMIN")));
+        assertThrows(NoSuchElementException.class, () -> submissionService.reveal(foreign, user("ADMIN")));
+    }
 
-            SubmissionResponse response = submissionService.getById(submissionId, true);
+    @Test
+    void revealIsRefusedWhenItCannotBeAudited() {
+        Submission submission = stored(ProcessingStatus.COMPLETED);
+        doThrow(new AuditUnavailableException("down")).when(auditClient).recordOrFail(any());
 
-            assertEquals("Alex Candidate", response.candidateName());
-            assertEquals("alex@example.com", response.candidateEmail());
-            assertEquals("555-0101", response.phone());
-            assertEquals("https://linkedin.com/in/alex-candidate", response.linkedinUrl());
-            assertTrue(response.extractedUrlsJson().contains("alex-candidate"));
-            assertEquals("INSTRUCTION_OVERRIDE", response.flagReason());
-        } finally {
-            org.springframework.security.core.context.SecurityContextHolder.clearContext();
-        }
+        assertThrows(AuditUnavailableException.class, () -> submissionService.reveal(submission.getId(), user("ADMIN")));
+        assertEquals(ProcessingStatus.COMPLETED, submission.getProcessingStatus());
+    }
+
+    @Test
+    void revealRequiresAdminPrivileges() {
+        Submission submission = stored(ProcessingStatus.COMPLETED);
+        assertThrows(AccessDeniedException.class, () -> submissionService.reveal(submission.getId(), user("RECRUITER")));
     }
 
     @Test
     void resumeDownloadRequiresReveal() {
-        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
-                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                        "admin-user", null, java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))
-                )
-        );
-        try {
-            UUID submissionId = UUID.randomUUID();
-            Submission submission = baseSubmission(submissionId, ProcessingStatus.COMPLETED);
-
-            when(submissionRepository.findById(submissionId)).thenReturn(Optional.of(submission));
-
-            assertThrows(AccessDeniedException.class,
-                    () -> submissionService.downloadResume(submissionId, "admin-user", "token"));
-        } finally {
-            org.springframework.security.core.context.SecurityContextHolder.clearContext();
-        }
+        Submission submission = stored(ProcessingStatus.COMPLETED);
+        assertThrows(AccessDeniedException.class, () -> submissionService.downloadResume(submission.getId(), user("ADMIN")));
     }
 
     @Test
-    void revealedResumeDownloadAuditsAndSanitizesFilename() throws Exception {
-        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
-                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                        "admin-user", null, java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))
-                )
-        );
-        try {
-            UUID submissionId = UUID.randomUUID();
-            Submission submission = baseSubmission(submissionId, ProcessingStatus.REVEALED);
-            var tempFile = Files.createTempFile("hireblind-resume", ".pdf");
-            Files.writeString(tempFile, "resume");
-            submission.setResumeFilePath(tempFile.toString());
-            submission.setResumeOriginalFilename("Alex Candidate Resume.pdf");
-            submission.setResumeContentType("application/pdf");
+    void resumeDownloadNeverReadsOutsideStorage() throws Exception {
+        Submission submission = stored(ProcessingStatus.REVEALED);
+        Path outside = Files.createTempFile("not-a-resume", ".txt");
+        submission.setResumeFilePath(outside.toString());
 
-            when(submissionRepository.findById(submissionId)).thenReturn(Optional.of(submission));
+        assertTrue(submissionService.downloadResume(submission.getId(), user("ADMIN")).isEmpty());
 
-            var download = submissionService.downloadResume(submissionId, "admin-user", "token");
-
-            assertTrue(download.isPresent());
-            assertTrue(download.get().headers().getFirst("Content-Disposition").contains("Alex_Candidate_Resume.pdf"));
-            verify(restTemplate).postForEntity(eq("http://audit-service/audit/events"), any(), eq(String.class));
-        } finally {
-            org.springframework.security.core.context.SecurityContextHolder.clearContext();
-        }
+        submission.setResumeFilePath(storageDir.resolve("../../etc/passwd").toString());
+        assertTrue(submissionService.downloadResume(submission.getId(), user("ADMIN")).isEmpty());
+        verify(auditClient, never()).recordOrFail(any());
     }
 
-    private Submission baseSubmission(UUID submissionId, ProcessingStatus status) {
+    @Test
+    void revealedResumeDownloadIsAuditedAndFilenameSanitised() throws Exception {
+        Submission submission = stored(ProcessingStatus.REVEALED);
+        Path file = Files.writeString(storageDir.resolve(UUID.randomUUID() + ".pdf"), "resume");
+        submission.setResumeFilePath(file.toString());
+        submission.setResumeOriginalFilename("Alex Candidate Resume.pdf");
+        submission.setResumeContentType("application/pdf");
+
+        var download = submissionService.downloadResume(submission.getId(), user("ADMIN"));
+
+        assertTrue(download.isPresent());
+        assertTrue(download.get().headers().getFirst("Content-Disposition").contains("Alex_Candidate_Resume.pdf"));
+        verify(auditClient).recordOrFail(any());
+    }
+
+    @Test
+    void applicationsAreOnlyAcceptedForActiveCampaignsAndInheritTheirTenant() {
+        UUID campaignId = UUID.randomUUID();
+        CampaignResponse campaign = new CampaignResponse();
+        campaign.setId(campaignId);
+        campaign.setTenantId(TENANT);
+        campaign.setStatus("ACTIVE");
+        when(campaignClient.findById(campaignId)).thenReturn(Optional.of(campaign));
+        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> {
+            Submission s = inv.getArgument(0);
+            s.setId(UUID.randomUUID());
+            return s;
+        });
+
+        submissionService.processApplication(application(campaignId));
+
+        ArgumentCaptor<Submission> saved = ArgumentCaptor.forClass(Submission.class);
+        verify(submissionRepository).save(saved.capture());
+        assertEquals(TENANT, saved.getValue().getTenantId());
+        assertEquals("https://example.com/cv.pdf", saved.getValue().getResumeUrl());
+        assertNull(saved.getValue().getResumeFilePath());
+
+        campaign.setStatus("DRAFT");
+        assertThrows(NoSuchElementException.class, () -> submissionService.processApplication(application(campaignId)));
+    }
+
+    private Submission stored(ProcessingStatus status) {
         Submission submission = new Submission();
-        submission.setId(submissionId);
+        submission.setId(UUID.randomUUID());
+        submission.setTenantId(TENANT);
         submission.setCampaignId(UUID.randomUUID());
         submission.setCandidateLabel("Candidate Azure Falcon");
         submission.setReceivedAt(Instant.now());
@@ -150,12 +197,19 @@ class SubmissionServicePrivacyTest {
         submission.setRawCandidateEmail("alex@example.com");
         submission.setPhone("555-0101");
         submission.setLinkedinUrl("https://linkedin.com/in/alex-candidate");
-        submission.setCurrentCompany("Identifying Corp");
-        submission.setCurrentJobRole("Senior Engineer");
-        submission.setYearsOfExperience(7);
         submission.setExtractedUrlsJson("[{\"platform\":\"LinkedIn\",\"url\":\"https://linkedin.com/in/alex-candidate\"}]");
         submission.setFlagReason("INSTRUCTION_OVERRIDE");
         submission.setFlaggedSuspicious(true);
+        when(submissionRepository.findByIdAndTenantId(submission.getId(), TENANT)).thenReturn(Optional.of(submission));
         return submission;
+    }
+
+    private static AuthenticatedUser user(String role) {
+        return new AuthenticatedUser(UUID.randomUUID(), role.toLowerCase() + "@example.com", role, TENANT);
+    }
+
+    private static ApplicationRequest application(UUID campaignId) {
+        return new ApplicationRequest(campaignId, "Alex@Example.com", "Alex Candidate", null,
+                "https://example.com/cv.pdf", List.of());
     }
 }

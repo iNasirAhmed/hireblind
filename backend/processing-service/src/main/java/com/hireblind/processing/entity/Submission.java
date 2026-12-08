@@ -14,6 +14,10 @@ public class Submission {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    /** Owning tenant. Every user-facing query is scoped by this column. */
+    @Column(name = "tenant_id")
+    private UUID tenantId;
+
     @Column(name = "campaign_id", nullable = true)
     private UUID campaignId;
 
@@ -29,8 +33,13 @@ public class Submission {
     @Column(name = "received_at", nullable = false, updatable = false)
     private Instant receivedAt;
 
+    /** Server-side path of an ingested resume file; only ever set by this service. */
     @Column(name = "resume_file_path")
     private String resumeFilePath;
+
+    /** Applicant-supplied link to an externally hosted resume (web applications). */
+    @Column(name = "resume_url", length = 2048)
+    private String resumeUrl;
 
     @Column(name = "resume_original_filename")
     private String resumeOriginalFilename;
@@ -142,6 +151,12 @@ public class Submission {
     // ── Getters and Setters ──
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
+
+    public UUID getTenantId() { return tenantId; }
+    public void setTenantId(UUID tenantId) { this.tenantId = tenantId; }
+
+    public String getResumeUrl() { return resumeUrl; }
+    public void setResumeUrl(String resumeUrl) { this.resumeUrl = resumeUrl; }
 
     public UUID getCampaignId() { return campaignId; }
     public void setCampaignId(UUID campaignId) { this.campaignId = campaignId; }

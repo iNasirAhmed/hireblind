@@ -22,7 +22,7 @@ class DocumentParsingServiceTest {
 
     @BeforeEach
     void setUp() {
-        documentParsingService = new DocumentParsingService();
+        documentParsingService = new DocumentParsingService(new ResumeStorage(System.getProperty("java.io.tmpdir")));
     }
 
     @Test

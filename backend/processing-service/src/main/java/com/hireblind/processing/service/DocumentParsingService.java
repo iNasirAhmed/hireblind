@@ -9,9 +9,7 @@ import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.UUID;
 
 import jakarta.mail.Part;
@@ -22,6 +20,12 @@ import com.hireblind.processing.dto.DocumentParseResult;
 public class DocumentParsingService {
 
     private static final long MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+    private final ResumeStorage resumeStorage;
+
+    public DocumentParsingService(ResumeStorage resumeStorage) {
+        this.resumeStorage = resumeStorage;
+    }
 
     /**
      * Parses text from an attachment and stores it to disk.
@@ -69,13 +73,7 @@ public class DocumentParsingService {
                 return new DocumentParseResult("[Document skipped: Invalid or spoofed file format]", null, filename, bytes.length, attachment.getContentType());
             }
             
-            Path storageDir = Paths.get("/app/resumes");
-            if (!Files.exists(storageDir)) {
-                Files.createDirectories(storageDir);
-            }
-            
-            Path storagePath = storageDir.resolve(incomingMessageId + ext);
-            Files.write(storagePath, bytes);
+            Path storagePath = resumeStorage.store(incomingMessageId.toString(), ext, bytes);
             
             String extractedText = ".pdf".equals(ext) 
                 ? parsePdf(bytes) 
@@ -84,7 +82,7 @@ public class DocumentParsingService {
             return new DocumentParseResult(extractedText, storagePath.toString(), filename, bytes.length, attachment.getContentType());
         } catch (Exception e) {
             log.error("Error parsing and storing document: {}", e.getMessage());
-            return new DocumentParseResult("[Document parsing failed: " + e.getMessage() + "]", null, null, 0, null);
+            return new DocumentParseResult("[Document parsing failed]", null, null, 0, null);
         }
     }
 

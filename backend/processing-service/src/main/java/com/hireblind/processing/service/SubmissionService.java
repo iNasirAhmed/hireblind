@@ -1,429 +1,362 @@
 package com.hireblind.processing.service;
 
-import com.hireblind.processing.dto.*;
-import com.hireblind.processing.entity.*;
-import com.hireblind.processing.repository.*;
-import com.hireblind.processing.security.JwtUtil;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hireblind.processing.dto.AnonymizedProfileResponse;
+import com.hireblind.processing.dto.ApplicationRequest;
+import com.hireblind.processing.dto.CampaignResponse;
+import com.hireblind.processing.dto.CandidateNoteDto;
+import com.hireblind.processing.dto.RevealResponse;
+import com.hireblind.processing.dto.ScoringResultResponse;
+import com.hireblind.processing.dto.SubmissionResponse;
+import com.hireblind.processing.entity.AnonymizedProfile;
+import com.hireblind.processing.entity.CandidateNote;
+import com.hireblind.processing.entity.ProcessingStatus;
+import com.hireblind.processing.entity.ScoringResult;
+import com.hireblind.processing.entity.Submission;
+import com.hireblind.processing.entity.SubmissionAnswer;
+import com.hireblind.processing.repository.AnonymizedProfileRepository;
+import com.hireblind.processing.repository.CandidateNoteRepository;
+import com.hireblind.processing.repository.ScoringResultRepository;
+import com.hireblind.processing.repository.SubmissionRepository;
+import com.hireblind.processing.security.AuthenticatedUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.*;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.*;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
- * Handles submission queries and the reveal-identity action.
- * In Phase 1, data comes from the seeder — no real LLM processing.
+ * Recruiter-facing submission queries, public applications, identity reveal and notes.
+ *
+ * <p>Every user-facing operation is scoped to the caller's tenant; a submission belonging to
+ * another tenant is reported as not found. Raw PII is only returned to OWNER/ADMIN users and
+ * only after an explicit, audited reveal.
  */
 @Service
 @Transactional
 public class SubmissionService {
 
     private static final Logger log = LoggerFactory.getLogger(SubmissionService.class);
+    private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {};
+    private static final TypeReference<Map<String, Object>> JSON_OBJECT = new TypeReference<>() {};
 
     private final SubmissionRepository submissionRepository;
     private final AnonymizedProfileRepository profileRepository;
     private final ScoringResultRepository scoringRepository;
     private final CandidateNoteRepository noteRepository;
+    private final CampaignClient campaignClient;
+    private final AuditClient auditClient;
+    private final ResumeStorage resumeStorage;
     private final ObjectMapper objectMapper;
-    private final RestTemplate restTemplate;
-    private final JwtUtil jwtUtil;
-    private final String auditServiceUrl;
 
     public record ResumeDownload(Resource resource, HttpHeaders headers, MediaType mediaType) {}
 
-    @org.springframework.beans.factory.annotation.Autowired
     public SubmissionService(SubmissionRepository submissionRepository,
                              AnonymizedProfileRepository profileRepository,
                              ScoringResultRepository scoringRepository,
                              CandidateNoteRepository noteRepository,
-                             ObjectMapper objectMapper,
-                             JwtUtil jwtUtil,
-                             RestTemplate restTemplate,
-                             @Value("${audit.service.url}") String auditServiceUrl) {
+                             CampaignClient campaignClient,
+                             AuditClient auditClient,
+                             ResumeStorage resumeStorage,
+                             ObjectMapper objectMapper) {
         this.submissionRepository = submissionRepository;
         this.profileRepository = profileRepository;
         this.scoringRepository = scoringRepository;
         this.noteRepository = noteRepository;
+        this.campaignClient = campaignClient;
+        this.auditClient = auditClient;
+        this.resumeStorage = resumeStorage;
         this.objectMapper = objectMapper;
-        this.jwtUtil = jwtUtil;
-        this.restTemplate = restTemplate;
-        this.auditServiceUrl = auditServiceUrl;
     }
 
-    SubmissionService(SubmissionRepository submissionRepository,
-                      AnonymizedProfileRepository profileRepository,
-                      ScoringResultRepository scoringRepository,
-                      CandidateNoteRepository noteRepository,
-                      ObjectMapper objectMapper,
-                      JwtUtil jwtUtil,
-                      String auditServiceUrl,
-                      RestTemplate restTemplate) {
-        this.submissionRepository = submissionRepository;
-        this.profileRepository = profileRepository;
-        this.scoringRepository = scoringRepository;
-        this.noteRepository = noteRepository;
-        this.objectMapper = objectMapper;
-        this.jwtUtil = jwtUtil;
-        this.restTemplate = restTemplate;
-        this.auditServiceUrl = auditServiceUrl;
+    // ── Queries ──────────────────────────────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public List<SubmissionResponse> list(AuthenticatedUser user, UUID campaignId) {
+        if (user.tenantId() == null) {
+            return List.of();
+        }
+        List<Submission> submissions;
+        if (campaignId != null) {
+            campaignClient.getForTenant(campaignId, user.tenantId());
+            submissions = submissionRepository.findByCampaignIdOrderByMatchScoreDesc(campaignId);
+        } else {
+            submissions = submissionRepository.findByTenantIdOrderByReceivedAtDesc(user.tenantId());
+        }
+        return submissions.stream()
+                .filter(s -> user.tenantId().equals(s.getTenantId()))
+                .map(s -> toResponse(s, user))
+                .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<SubmissionResponse> listByCampaign(UUID campaignId) {
-        return listByCampaign(campaignId, false);
+    public List<SubmissionResponse> listUnassigned(AuthenticatedUser user) {
+        if (user.tenantId() == null) {
+            return List.of();
+        }
+        return submissionRepository.findByTenantIdAndCampaignIdIsNullOrderByReceivedAtDesc(user.tenantId()).stream()
+                .map(s -> toResponse(s, user))
+                .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<SubmissionResponse> listByCampaign(UUID campaignId, boolean isAdmin) {
-        List<Submission> submissions = (campaignId != null)
-                ? submissionRepository.findByCampaignIdOrderByMatchScoreDesc(campaignId)
-                : submissionRepository.findAll();
-        return submissions.stream().map(s -> toResponse(s, isAdmin)).toList();
+    public SubmissionResponse getById(UUID id, AuthenticatedUser user) {
+        return toResponse(findInTenant(id, user), user);
     }
 
     @Transactional(readOnly = true)
-    public SubmissionResponse getById(UUID id) {
-        return getById(id, false);
-    }
-
-    @Transactional(readOnly = true)
-    public SubmissionResponse getById(UUID id, boolean isAdmin) {
-        return toResponse(findOrThrow(id), isAdmin);
-    }
-
-    @Transactional(readOnly = true)
-    public Submission getSubmissionEntity(UUID id) {
-        return findOrThrow(id);
-    }
-
-    @Transactional(readOnly = true)
-    public AnonymizedProfileResponse getProfile(UUID submissionId) {
+    public AnonymizedProfileResponse getProfile(UUID submissionId, AuthenticatedUser user) {
+        findInTenant(submissionId, user);
         AnonymizedProfile profile = profileRepository.findBySubmissionId(submissionId)
                 .orElseThrow(() -> new NoSuchElementException("Profile not found for submission: " + submissionId));
-        return toProfileResponse(profile);
+        return new AnonymizedProfileResponse(
+                profile.getId(), profile.getSubmissionId(), profile.getNormalizedResumeText(),
+                readJson(profile.getExtractedSkillsJson(), STRING_LIST, List.of()),
+                profile.getExperienceSummary(), profile.getEducationSummaryRedacted(),
+                readJson(profile.getPiiRedactionSummaryJson(), JSON_OBJECT, Map.of()),
+                profile.getConfidenceScore(), profile.getCreatedAt());
     }
 
     @Transactional(readOnly = true)
-    public ScoringResultResponse getScore(UUID submissionId) {
+    public ScoringResultResponse getScore(UUID submissionId, AuthenticatedUser user) {
+        findInTenant(submissionId, user);
         ScoringResult score = scoringRepository.findBySubmissionId(submissionId)
                 .orElseThrow(() -> new NoSuchElementException("Score not found for submission: " + submissionId));
-        return toScoreResponse(score);
-    }
-
-    /**
-     * Reveal the identity of a candidate. ADMIN-only action.
-     * Marks status as REVEALED and emits an audit event.
-     */
-    public RevealResponse reveal(UUID submissionId, String actorUserId, String ignoredAuthToken) {
-        Submission sub = findOrThrow(submissionId);
-
-        if (sub.getProcessingStatus() == ProcessingStatus.REVEALED) {
-            log.info("Submission {} already revealed, returning existing data", submissionId);
-        } else {
-            sub.setProcessingStatus(ProcessingStatus.REVEALED);
-            submissionRepository.save(sub);
-            log.info("Identity revealed for submission: {} by user: {}", submissionId, actorUserId);
-        }
-
-        // Emit audit event
-        emitAuditEvent(actorUserId, "IDENTITY_REVEALED", "SUBMISSION", submissionId.toString());
-
-        return new RevealResponse(sub.getRawCandidateName(), sub.getRawCandidateEmail());
-    }
-
-    public void processApplication(ApplicationRequest request) {
-        log.info("Processing new application for campaign: {}", request.campaignId());
-        
-        Submission sub = new Submission();
-        sub.setCampaignId(request.campaignId());
-        sub.setRawCandidateName(request.candidateName());
-        sub.setRawCandidateEmail(request.candidateEmail());
-        sub.setPhone(request.candidatePhone());
-        
-        // We'll just store the resume URL in the extracted_urls_json for now,
-        // or as a mock file path, since this is a web submission.
-        sub.setResumeFilePath(request.resumeUrl());
-        sub.setResumeOriginalFilename("Linked Resume/Portfolio");
-        sub.setCandidateLabel("Candidate-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-        sub.setProcessingStatus(ProcessingStatus.RECEIVED);
-        
-        // Save answers
-        if (request.answers() != null) {
-            for (ApplicationRequest.AnswerDto ans : request.answers()) {
-                SubmissionAnswer sa = new SubmissionAnswer();
-                sa.setSubmission(sub);
-                sa.setQuestionId(ans.questionId());
-                sa.setAnswerText(ans.answerText());
-                sub.getAnswers().add(sa);
-            }
-        }
-        
-        // We don't have a known initial stage yet from processing-service side directly, 
-        // but we'll log history when the recruiter starts moving it.
-        
-        submissionRepository.save(sub);
-        
-        // We trigger an audit event for the submission receipt
-        emitAuditEvent("SYSTEM", "SUBMISSION_RECEIVED", "SUBMISSION", sub.getId().toString());
+        return new ScoringResultResponse(
+                score.getId(), score.getSubmissionId(), score.getCampaignId(),
+                score.getScoreValue(), score.getRankPosition(),
+                readJson(score.getExplainabilityTagsJson(), STRING_LIST, List.of()),
+                readJson(score.getMatchedSkillsJson(), STRING_LIST, List.of()),
+                readJson(score.getMissingSkillsJson(), STRING_LIST, List.of()),
+                score.getExperienceYearsMatch(), score.getSummaryReason(),
+                score.getLlmModelName(), score.getCreatedAt());
     }
 
     @Transactional(readOnly = true)
-    public Optional<ResumeDownload> downloadResume(UUID submissionId, String actorUserId, String ignoredAuthToken) {
-        Submission submission = findOrThrow(submissionId);
-
-        org.springframework.security.core.Authentication auth = 
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        boolean isAdmin = auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
-        
-        if (!isAdmin) {
-            throw new org.springframework.security.access.AccessDeniedException("Resume download is restricted to ADMIN role only");
-        }
-
-        if (submission.getProcessingStatus() != ProcessingStatus.REVEALED) {
-            throw new org.springframework.security.access.AccessDeniedException("Identity must be revealed before resume download");
-        }
-
-        if (submission.getResumeFilePath() == null || submission.getResumeFilePath().isBlank()) {
-            return Optional.empty();
-        }
-
-        Path path = Paths.get(submission.getResumeFilePath()).normalize();
-        if (!Files.exists(path) || !Files.isRegularFile(path)) {
-            return Optional.empty();
-        }
-
-        emitAuditEvent(actorUserId, "RESUME_DOWNLOADED", "SUBMISSION", submissionId.toString());
-
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentDispositionFormData("attachment", safeFilename(submission.getResumeOriginalFilename()));
-        MediaType mediaType = MediaType.parseMediaType(
-                submission.getResumeContentType() != null && !submission.getResumeContentType().isBlank()
-                        ? submission.getResumeContentType()
-                        : MediaType.APPLICATION_OCTET_STREAM_VALUE);
-
-        return Optional.of(new ResumeDownload(new FileSystemResource(path), headers, mediaType));
-    }
-
-    @Transactional(readOnly = true)
-    public Map<String, Object> getStats() {
+    public Map<String, Object> getStats(AuthenticatedUser user) {
+        UUID tenantId = user.tenantId();
         Map<String, Object> stats = new LinkedHashMap<>();
-        stats.put("TOTAL", submissionRepository.count());
-        for (ProcessingStatus status : ProcessingStatus.values()) {
-            stats.put(status.name(), submissionRepository.countByProcessingStatus(status));
+        if (tenantId == null) {
+            stats.put("TOTAL", 0L);
+            return stats;
         }
 
-        java.time.Instant now = java.time.Instant.now();
-        stats.put("applicationsToday", submissionRepository.countByReceivedAtAfter(now.minus(24, java.time.temporal.ChronoUnit.HOURS)));
-        stats.put("applicationsWeekly", submissionRepository.countByReceivedAtAfter(now.minus(7, java.time.temporal.ChronoUnit.DAYS)));
-        stats.put("applicationsMonthly", submissionRepository.countByReceivedAtAfter(now.minus(30, java.time.temporal.ChronoUnit.DAYS)));
-        stats.put("applicationsYearly", submissionRepository.countByReceivedAtAfter(now.minus(365, java.time.temporal.ChronoUnit.DAYS)));
+        stats.put("TOTAL", submissionRepository.countByTenantId(tenantId));
+        for (ProcessingStatus status : ProcessingStatus.values()) {
+            stats.put(status.name(), submissionRepository.countByTenantIdAndProcessingStatus(tenantId, status));
+        }
 
-        List<Object[]> stateCounts = submissionRepository.countByState();
+        Instant now = Instant.now();
+        stats.put("applicationsToday", submissionRepository.countByTenantIdAndReceivedAtAfter(tenantId, now.minus(1, ChronoUnit.DAYS)));
+        stats.put("applicationsWeekly", submissionRepository.countByTenantIdAndReceivedAtAfter(tenantId, now.minus(7, ChronoUnit.DAYS)));
+        stats.put("applicationsMonthly", submissionRepository.countByTenantIdAndReceivedAtAfter(tenantId, now.minus(30, ChronoUnit.DAYS)));
+        stats.put("applicationsYearly", submissionRepository.countByTenantIdAndReceivedAtAfter(tenantId, now.minus(365, ChronoUnit.DAYS)));
+
         Map<String, Long> stateMap = new LinkedHashMap<>();
-        for (Object[] row : stateCounts) {
-            String state = (String) row[0];
-            Long count = (Long) row[1];
-            stateMap.put(state, count);
+        for (Object[] row : submissionRepository.countByState(tenantId)) {
+            stateMap.put((String) row[0], (Long) row[1]);
         }
         stats.put("stateStats", stateMap);
 
-        List<Object[]> campaignCounts = submissionRepository.countByCampaign();
         Map<String, Long> campaignMap = new LinkedHashMap<>();
-        for (Object[] row : campaignCounts) {
-            if (row[0] != null) {
-                campaignMap.put(row[0].toString(), (Long) row[1]);
-            }
+        for (Object[] row : submissionRepository.countByCampaign(tenantId)) {
+            campaignMap.put(row[0].toString(), (Long) row[1]);
         }
         stats.put("campaignStats", campaignMap);
-
         return stats;
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> getCampaignStats(UUID campaignId) {
+    public Map<String, Object> getCampaignStats(UUID campaignId, AuthenticatedUser user) {
+        campaignClient.getForTenant(campaignId, user.tenantId());
+        Instant now = Instant.now();
         Map<String, Object> stats = new LinkedHashMap<>();
-        java.time.Instant now = java.time.Instant.now();
-        java.time.Instant todayStart = now.minus(24, java.time.temporal.ChronoUnit.HOURS);
-        java.time.Instant weekStart = now.minus(7, java.time.temporal.ChronoUnit.DAYS);
-        java.time.Instant monthStart = now.minus(30, java.time.temporal.ChronoUnit.DAYS);
-        java.time.Instant yearStart = now.minus(365, java.time.temporal.ChronoUnit.DAYS);
-
-        stats.put("dailyCount", submissionRepository.countByCampaignIdAndReceivedAtAfter(campaignId, todayStart));
-        stats.put("weeklyCount", submissionRepository.countByCampaignIdAndReceivedAtAfter(campaignId, weekStart));
-        stats.put("monthlyCount", submissionRepository.countByCampaignIdAndReceivedAtAfter(campaignId, monthStart));
-        stats.put("yearlyCount", submissionRepository.countByCampaignIdAndReceivedAtAfter(campaignId, yearStart));
-
+        stats.put("dailyCount", countSince(user.tenantId(), campaignId, now.minus(1, ChronoUnit.DAYS)));
+        stats.put("weeklyCount", countSince(user.tenantId(), campaignId, now.minus(7, ChronoUnit.DAYS)));
+        stats.put("monthlyCount", countSince(user.tenantId(), campaignId, now.minus(30, ChronoUnit.DAYS)));
+        stats.put("yearlyCount", countSince(user.tenantId(), campaignId, now.minus(365, ChronoUnit.DAYS)));
         return stats;
     }
 
-    @Transactional(readOnly = true)
-    public List<SubmissionResponse> getUnassignedSubmissions() {
-        return getUnassignedSubmissions(false);
+    // ── Public applications ──────────────────────────────────────────────────
+
+    /**
+     * Records an application submitted through the public job page. The campaign must exist
+     * and be ACTIVE; the submission inherits the campaign's tenant.
+     */
+    public void processApplication(ApplicationRequest request) {
+        CampaignResponse campaign = campaignClient.findById(request.campaignId())
+                .filter(CampaignResponse::isActive)
+                .orElseThrow(() -> new NoSuchElementException("This job is not accepting applications"));
+
+        Submission sub = new Submission();
+        sub.setTenantId(campaign.getTenantId());
+        sub.setCampaignId(campaign.getId());
+        sub.setReceivedAt(Instant.now());
+        sub.setRawCandidateName(request.candidateName().trim());
+        sub.setRawCandidateEmail(request.candidateEmail().trim().toLowerCase(Locale.ROOT));
+        sub.setPhone(request.candidatePhone());
+        // An external link supplied by the applicant. It is never treated as a server file path.
+        sub.setResumeUrl(request.resumeUrl().trim());
+        sub.setCandidateLabel("Candidate-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT));
+        sub.setProcessingStatus(ProcessingStatus.RECEIVED);
+
+        if (request.answers() != null) {
+            for (ApplicationRequest.AnswerDto ans : request.answers()) {
+                SubmissionAnswer answer = new SubmissionAnswer();
+                answer.setSubmission(sub);
+                answer.setQuestionId(ans.questionId());
+                answer.setAnswerText(ans.answerText());
+                sub.getAnswers().add(answer);
+            }
+        }
+
+        sub = submissionRepository.save(sub);
+        log.info("Application {} received for campaign {}", sub.getId(), campaign.getId());
+        auditClient.record(AuditClient.Event.bySystem(sub.getTenantId(), "SUBMISSION_RECEIVED", "SUBMISSION", sub.getId()));
+    }
+
+    // ── Privacy-sensitive actions ────────────────────────────────────────────
+
+    /**
+     * Reveals a candidate's identity. OWNER/ADMIN only. The reveal is audited first: if the
+     * audit event cannot be recorded, nothing is revealed.
+     */
+    public RevealResponse reveal(UUID submissionId, AuthenticatedUser user) {
+        requireAdmin(user, "Revealing identities requires the ADMIN role");
+        Submission sub = findInTenant(submissionId, user);
+
+        auditClient.recordOrFail(AuditClient.Event.byUser(
+                user.tenantId(), user.actorLabel(), "IDENTITY_REVEALED", "SUBMISSION", submissionId));
+
+        if (sub.getProcessingStatus() != ProcessingStatus.REVEALED) {
+            sub.setProcessingStatus(ProcessingStatus.REVEALED);
+            log.info("Identity revealed for submission {} by user {}", submissionId, user.userId());
+        }
+        return new RevealResponse(sub.getRawCandidateName(), sub.getRawCandidateEmail());
     }
 
     @Transactional(readOnly = true)
-    public List<SubmissionResponse> getUnassignedSubmissions(boolean isAdmin) {
-        return submissionRepository.findByCampaignIdIsNull().stream()
-                .map(s -> toResponse(s, isAdmin)).toList();
+    public Optional<ResumeDownload> downloadResume(UUID submissionId, AuthenticatedUser user) {
+        requireAdmin(user, "Resume download requires the ADMIN role");
+        Submission submission = findInTenant(submissionId, user);
+
+        if (submission.getProcessingStatus() != ProcessingStatus.REVEALED) {
+            throw new AccessDeniedException("Identity must be revealed before resume download");
+        }
+
+        Optional<Path> path = resumeStorage.resolveStoredFile(submission.getResumeFilePath());
+        if (path.isEmpty()) {
+            return Optional.empty();
+        }
+
+        auditClient.recordOrFail(AuditClient.Event.byUser(
+                user.tenantId(), user.actorLabel(), "RESUME_DOWNLOADED", "SUBMISSION", submissionId));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(safeFilename(submission.getResumeOriginalFilename()))
+                .build());
+        MediaType mediaType = parseMediaType(submission.getResumeContentType());
+        return Optional.of(new ResumeDownload(new FileSystemResource(path.get()), headers, mediaType));
     }
 
+    // ── Notes ────────────────────────────────────────────────────────────────
+
     @Transactional(readOnly = true)
-    public List<CandidateNoteDto> getNotes(UUID submissionId) {
+    public List<CandidateNoteDto> getNotes(UUID submissionId, AuthenticatedUser user) {
+        findInTenant(submissionId, user);
         return noteRepository.findBySubmissionIdOrderByCreatedAtDesc(submissionId).stream()
                 .map(n -> new CandidateNoteDto(n.getId(), n.getSubmissionId(), n.getAuthorEmail(), n.getContent(), n.getCreatedAt()))
                 .toList();
     }
 
-    public CandidateNoteDto addNote(UUID submissionId, String authorEmail, String content) {
-        Submission sub = findOrThrow(submissionId);
-        
+    public CandidateNoteDto addNote(UUID submissionId, String content, AuthenticatedUser user) {
+        Submission sub = findInTenant(submissionId, user);
+
         CandidateNote note = new CandidateNote();
         note.setSubmissionId(sub.getId());
-        note.setAuthorEmail(authorEmail);
-        note.setContent(content);
-        
+        note.setAuthorEmail(user.actorLabel());
+        note.setContent(content.trim());
+
         CandidateNote saved = noteRepository.save(note);
         return new CandidateNoteDto(saved.getId(), saved.getSubmissionId(), saved.getAuthorEmail(), saved.getContent(), saved.getCreatedAt());
     }
 
-    // ── Helpers ──
+    // ── Helpers ──────────────────────────────────────────────────────────────
 
-    private Submission findOrThrow(UUID id) {
-        return submissionRepository.findById(id)
+    Submission findInTenant(UUID id, AuthenticatedUser user) {
+        if (user.tenantId() == null) {
+            throw new NoSuchElementException("Submission not found: " + id);
+        }
+        return submissionRepository.findByIdAndTenantId(id, user.tenantId())
                 .orElseThrow(() -> new NoSuchElementException("Submission not found: " + id));
     }
 
-    private SubmissionResponse toResponse(Submission s) {
-        return toResponse(s, false);
+    private long countSince(UUID tenantId, UUID campaignId, Instant since) {
+        return submissionRepository.countByTenantIdAndCampaignIdAndReceivedAtAfter(tenantId, campaignId, since);
     }
 
-    private SubmissionResponse toResponse(Submission s, boolean ignoredIsAdmin) {
-        org.springframework.security.core.Authentication auth = 
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        
-        boolean isSystemInternal = false;
-        boolean isAdmin = false;
-        
-        if (auth != null) {
-            isSystemInternal = auth.getAuthorities().stream()
-                    .anyMatch(a -> "ROLE_INTERNAL".equals(a.getAuthority()));
-            isAdmin = auth.getAuthorities().stream()
-                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+    private static void requireAdmin(AuthenticatedUser user, String message) {
+        if (!user.hasAdminPrivileges()) {
+            throw new AccessDeniedException(message);
+        }
+    }
+
+    private SubmissionResponse toResponse(Submission s, AuthenticatedUser viewer) {
+        boolean isAdmin = viewer.hasAdminPrivileges();
+        boolean showPii = isAdmin && s.getProcessingStatus() == ProcessingStatus.REVEALED;
+
+        String extractedUrlsJson = s.getExtractedUrlsJson();
+        if (!showPii && extractedUrlsJson != null && !extractedUrlsJson.isBlank()) {
+            extractedUrlsJson = extractedUrlsJson.replaceAll("\"url\"\\s*:\\s*\"[^\"]+\"", "\"url\":\"[REDACTED]\"");
         }
 
-        String name = null;
-        String email = null;
-        String phone = null;
-        String linkedinUrl = null;
-        String extractedUrlsJson = null;
-        
-        boolean showPii = isSystemInternal || (isAdmin && s.getProcessingStatus() == com.hireblind.processing.entity.ProcessingStatus.REVEALED);
-        
-        if (showPii) {
-            name = s.getRawCandidateName();
-            email = s.getRawCandidateEmail();
-            phone = s.getPhone();
-            linkedinUrl = s.getLinkedinUrl();
-            extractedUrlsJson = s.getExtractedUrlsJson();
-        } else {
-            String rawJson = s.getExtractedUrlsJson();
-            if (rawJson != null && !rawJson.isBlank()) {
-                extractedUrlsJson = rawJson.replaceAll("\"url\"\\s*:\\s*\"[^\"]+\"", "\"url\":\"[REDACTED]\"");
-            }
-        }
-
-        java.math.BigDecimal matchScore = null;
-        if (s.getCurrentScoreId() != null) {
-            matchScore = scoringRepository.findById(s.getCurrentScoreId())
-                    .map(com.hireblind.processing.entity.ScoringResult::getScoreValue)
-                    .orElse(null);
-        }
-
-        boolean showFlagReason = isSystemInternal || isAdmin;
-        String reason = showFlagReason ? s.getFlagReason() : null;
-        List<String> experienceGaps = fromJsonList(s.getExperienceGapsJson());
+        BigDecimal matchScore = s.getCurrentScoreId() == null ? null
+                : scoringRepository.findById(s.getCurrentScoreId()).map(ScoringResult::getScoreValue).orElse(null);
 
         return new SubmissionResponse(
                 s.getId(), s.getCampaignId(), s.getCandidateLabel(),
                 s.getReceivedAt(), s.getProcessingStatus().name(),
                 s.getAttachmentCount(), s.getCurrentProfileId(), s.getCurrentScoreId(),
                 matchScore,
-                name, email,
+                showPii ? s.getRawCandidateName() : null,
+                showPii ? s.getRawCandidateEmail() : null,
                 s.getPipelineStage(), s.getShortlistTier(), s.getShortlistPosition(),
-                phone, linkedinUrl, s.getYearsOfExperience(),
+                showPii ? s.getPhone() : null,
+                showPii ? s.getLinkedinUrl() : null,
+                s.getYearsOfExperience(),
                 s.getCurrentJobRole(), s.getCurrentCompany(), s.getState(),
                 extractedUrlsJson,
                 s.isFlaggedSuspicious(),
-                reason,
+                isAdmin ? s.getFlagReason() : null,
                 s.isSanitizedContentRemoved(),
-                experienceGaps
+                readJson(s.getExperienceGapsJson(), STRING_LIST, List.of()),
+                showPii ? s.getResumeUrl() : null,
+                s.getResumeFilePath() != null
         );
     }
 
-    private AnonymizedProfileResponse toProfileResponse(AnonymizedProfile p) {
-        return new AnonymizedProfileResponse(
-                p.getId(), p.getSubmissionId(), p.getNormalizedResumeText(),
-                fromJsonList(p.getExtractedSkillsJson()),
-                p.getExperienceSummary(), p.getEducationSummaryRedacted(),
-                fromJsonObject(p.getPiiRedactionSummaryJson()),
-                p.getConfidenceScore(), p.getCreatedAt()
-        );
-    }
-
-    private ScoringResultResponse toScoreResponse(ScoringResult s) {
-        return new ScoringResultResponse(
-                s.getId(), s.getSubmissionId(), s.getCampaignId(),
-                s.getScoreValue(), s.getRankPosition(),
-                fromJsonList(s.getExplainabilityTagsJson()),
-                fromJsonList(s.getMatchedSkillsJson()),
-                fromJsonList(s.getMissingSkillsJson()),
-                s.getExperienceYearsMatch(), s.getSummaryReason(),
-                s.getLlmModelName(), s.getCreatedAt()
-        );
-    }
-
-    private void emitAuditEvent(String actorId, String actionType, String entityType,
-                                String entityId) {
-        try {
-            String correlationId = org.slf4j.MDC.get("correlationId");
-            java.util.Map<String, Object> event = new java.util.HashMap<>(java.util.Map.of(
-                    "actorType", "USER",
-                    "actorId", actorId,
-                    "actionType", actionType,
-                    "entityType", entityType,
-                    "entityId", entityId,
-                    "metadataJson", "{}"
-            ));
-            if (correlationId != null) {
-                event.put("correlationId", correlationId);
-            }
-
-            String token = jwtUtil.generateToken("processing-service", "INTERNAL", "SERVICE");
-
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("Authorization", "Bearer " + token);
-
-            HttpEntity<Map<String, Object>> request = new HttpEntity<>(event, headers);
-            restTemplate.postForEntity(auditServiceUrl + "/audit/events", request, String.class);
-            log.info("Audit event emitted: {} for entity: {}", actionType, entityId);
-        } catch (Exception e) {
-            log.error("Failed to emit audit event: {}", e.getMessage());
-        }
-    }
-
-    private String safeFilename(String filename) {
+    private static String safeFilename(String filename) {
         if (filename == null || filename.isBlank()) {
             return "resume";
         }
@@ -431,16 +364,25 @@ public class SubmissionService {
         return sanitized.isBlank() ? "resume" : sanitized;
     }
 
-    @SuppressWarnings("unchecked")
-    private List<String> fromJsonList(String json) {
-        if (json == null || json.isBlank()) return List.of();
-        try { return objectMapper.readValue(json, List.class); }
-        catch (Exception e) { return List.of(); }
+    private static MediaType parseMediaType(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
+        try {
+            return MediaType.parseMediaType(contentType);
+        } catch (IllegalArgumentException e) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
     }
 
-    private Object fromJsonObject(String json) {
-        if (json == null || json.isBlank()) return Map.of();
-        try { return objectMapper.readValue(json, Map.class); }
-        catch (Exception e) { return Map.of(); }
+    private <T> T readJson(String json, TypeReference<T> type, T fallback) {
+        if (json == null || json.isBlank()) {
+            return fallback;
+        }
+        try {
+            return objectMapper.readValue(json, type);
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 }
