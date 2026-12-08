@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Aggregator for building and testing every backend service in one command:
+    mvn -f backend/pom.xml verify
+  Each service remains independently buildable and deployable.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.hireblind</groupId>
+    <artifactId>hireblind-backend</artifactId>
+    <version>0.1.0</version>
+    <packaging>pom</packaging>
+    <name>HireBlind Backend</name>
+
+    <modules>
+        <module>api-gateway</module>
+        <module>iam-service</module>
+        <module>campaign-service</module>
+        <module>processing-service</module>
+        <module>audit-service</module>
+    </modules>
+</project>
