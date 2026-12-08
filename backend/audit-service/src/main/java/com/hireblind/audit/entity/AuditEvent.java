@@ -14,6 +14,9 @@ public class AuditEvent {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Column(name = "tenant_id")
+    private UUID tenantId;
+
     @Column(name = "actor_type", nullable = false)
     private String actorType;
 
@@ -47,6 +50,8 @@ public class AuditEvent {
     // Getters and Setters
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
+    public UUID getTenantId() { return tenantId; }
+    public void setTenantId(UUID tenantId) { this.tenantId = tenantId; }
     public String getActorType() { return actorType; }
     public void setActorType(String actorType) { this.actorType = actorType; }
     public String getActorId() { return actorId; }

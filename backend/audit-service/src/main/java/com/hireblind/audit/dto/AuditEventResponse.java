@@ -5,6 +5,7 @@ import java.util.UUID;
 
 public record AuditEventResponse(
         UUID id,
+        UUID tenantId,
         String actorType,
         String actorId,
         String actionType,
