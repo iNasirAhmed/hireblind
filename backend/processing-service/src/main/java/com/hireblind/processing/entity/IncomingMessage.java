@@ -23,6 +23,10 @@ public class IncomingMessage {
     @Id
     private UUID id;
 
+    /** Tenant that owns the ingestion mailbox this message arrived in. */
+    @Column(name = "tenant_id")
+    private UUID tenantId;
+
     private String sourceMessageId;
     private String subject;
     private OffsetDateTime receivedAt;

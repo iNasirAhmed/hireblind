@@ -16,9 +16,8 @@ class JwtServiceTest {
 
     @BeforeEach
     void setUp() {
-        // Use the same shared secret as application.yml
-        String secret = "hireblind-phase1-shared-hmac-secret-key-that-is-at-least-256-bits-long";
-        jwtService = new JwtService(secret, 3600000, 86400000);
+        String secret = "test-only-hmac-secret-key-that-is-at-least-256-bits-long";
+        jwtService = new JwtService(secret, 3600000, 86400000, java.time.Duration.ofDays(7));
         testUserId = UUID.randomUUID();
     }
 
@@ -51,5 +50,15 @@ class JwtServiceTest {
         assertThrows(Exception.class, () ->
                 jwtService.validateToken("invalid.token.here")
         );
+    }
+
+    @Test
+    @DisplayName("Typed validation rejects a token of another type")
+    void typedValidationRejectsWrongType() {
+        String refresh = jwtService.generateRefreshToken(testUserId, "test@hireblind.com", "ADMIN", null);
+        assertThrows(InvalidCredentialsException.class,
+                () -> jwtService.validateToken(refresh, JwtService.TYPE_ACCESS));
+        assertEquals(testUserId.toString(),
+                jwtService.validateToken(refresh, JwtService.TYPE_REFRESH).getSubject());
     }
 }

@@ -1,141 +1,104 @@
+# Local / single-host deployment of the HireBlind backend.
+# Copy .env.example to .env and fill in the required values first.
+
+x-required-secrets: &service-secrets
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (>= 32 bytes) in .env}
+  SPRING_DATASOURCE_USERNAME: hireblind
+  SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+
 services:
-  # ── PostgreSQL ──────────────────────────────────────────────
   postgres:
     image: postgres:16-alpine
     container_name: hireblind-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: hireblind
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    # Bound to loopback only so the database is never exposed on the network.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./infra/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql
+      - ./infra/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hireblind"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  # ── IAM Service ─────────────────────────────────────────────
   iam-service:
+    <<: *service-defaults
     build: ./backend/iam-service
     container_name: hireblind-iam
-    expose:
-      - "8081"
     environment:
+      <<: *service-secrets
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hireblind_iam
-      SPRING_DATASOURCE_USERNAME: hireblind
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      JWT_SECRET: ${JWT_SECRET}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-      SERVER_PORT: 8081
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8081/actuator/health"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 40s
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
 
-  # ── Campaign Service ────────────────────────────────────────
   campaign-service:
+    <<: *service-defaults
     build: ./backend/campaign-service
     container_name: hireblind-campaign
-    expose:
-      - "8082"
     environment:
+      <<: *service-secrets
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hireblind_campaign
-      SPRING_DATASOURCE_USERNAME: hireblind
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      JWT_SECRET: ${JWT_SECRET}
-      SERVER_PORT: 8082
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8082/actuator/health"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 40s
 
-  # ── Processing Service ──────────────────────────────────────
+  audit-service:
+    <<: *service-defaults
+    build: ./backend/audit-service
+    container_name: hireblind-audit
+    environment:
+      <<: *service-secrets
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hireblind_audit
+
   processing-service:
+    <<: *service-defaults
     build: ./backend/processing-service
     container_name: hireblind-processing
-    expose:
-      - "8083"
     volumes:
       - resume_storage:/app/resumes
     environment:
+      <<: *service-secrets
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hireblind_processing
-      SPRING_DATASOURCE_USERNAME: hireblind
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      JWT_SECRET: ${JWT_SECRET}
       AUDIT_SERVICE_URL: http://audit-service:8084
       CAMPAIGN_SERVICE_URL: http://campaign-service:8082
-      SERVER_PORT: 8083
-      LLM_API_KEY: ${LLM_API_KEY}
-      LLM_MODEL_NAME: ${LLM_MODEL_NAME}
-      IMAP_HOST: ${IMAP_HOST}
-      IMAP_PORT: ${IMAP_PORT}
-      IMAP_USERNAME: ${IMAP_USERNAME}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-gemini-2.0-flash}
+      INGESTION_TENANT_ID: ${INGESTION_TENANT_ID:-}
+      IMAP_ENABLED: ${IMAP_ENABLED:-false}
+      IMAP_HOST: ${IMAP_HOST:-}
+      IMAP_PORT: ${IMAP_PORT:-993}
+      IMAP_USERNAME: ${IMAP_USERNAME:-}
+      IMAP_PASSWORD: ${IMAP_PASSWORD:-}
       SPRING_TASK_SCHEDULING_POOL_SIZE: 5
-      IMAP_PASSWORD: ${IMAP_PASSWORD}
-      SPRING_MAIL_HOST: smtp.gmail.com
-      SPRING_MAIL_PORT: 587
-      SPRING_MAIL_USERNAME: ${MAIL_USERNAME}
-      SPRING_MAIL_PASSWORD: ${MAIL_PASSWORD}
-      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: true
-      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: true
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8083/actuator/health"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 40s
+      SPRING_MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
+      SPRING_MAIL_PORT: ${MAIL_PORT:-587}
+      SPRING_MAIL_USERNAME: ${MAIL_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
 
-  # ── Audit Service ───────────────────────────────────────────
-  audit-service:
-    build: ./backend/audit-service
-    container_name: hireblind-audit
-    expose:
-      - "8084"
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hireblind_audit
-      SPRING_DATASOURCE_USERNAME: hireblind
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      JWT_SECRET: ${JWT_SECRET}
-      SERVER_PORT: 8084
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8084/actuator/health"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 40s
-
-  # ── API Gateway ─────────────────────────────────────────────
   api-gateway:
     build: ./backend/api-gateway
     container_name: hireblind-gateway
+    restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (>= 32 bytes) in .env}
       IAM_SERVICE_URL: http://iam-service:8081
       CAMPAIGN_SERVICE_URL: http://campaign-service:8082
       PROCESSING_SERVICE_URL: http://processing-service:8083
       AUDIT_SERVICE_URL: http://audit-service:8084
-      JWT_SECRET: ${JWT_SECRET}
-      SERVER_PORT: 8080
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      # Requests reach the gateway directly in this setup (no load balancer in front).
+      RATE_LIMIT_TRUSTED_PROXIES: ${RATE_LIMIT_TRUSTED_PROXIES:-1}
     depends_on:
       iam-service:
         condition: service_healthy

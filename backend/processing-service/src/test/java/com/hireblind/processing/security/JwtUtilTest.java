@@ -1,26 +1,20 @@
 package com.hireblind.processing.security;
 
+import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class JwtUtilTest {
 
-    @Test
-    void serviceTokenStoresUnprefixedRoleClaim() {
-        JwtUtil jwtUtil = new JwtUtil("hireblind-phase1-shared-hmac-secret-key-that-is-at-least-256-bits-long");
-
-        String token = jwtUtil.generateToken("processing-service", "ADMIN");
-
-        assertEquals("ADMIN", jwtUtil.validateToken(token).get("role", String.class));
-    }
+    private final JwtUtil jwtUtil = new JwtUtil("test-only-hmac-secret-key-that-is-at-least-256-bits-long");
 
     @Test
-    void serviceTokenNormalizesAlreadyPrefixedRoleClaim() {
-        JwtUtil jwtUtil = new JwtUtil("hireblind-phase1-shared-hmac-secret-key-that-is-at-least-256-bits-long");
+    void serviceTokenIsTypedAsServiceWithInternalRole() {
+        Claims claims = jwtUtil.validateToken(jwtUtil.generateServiceToken());
 
-        String token = jwtUtil.generateToken("processing-service", "ROLE_ADMIN");
-
-        assertEquals("ADMIN", jwtUtil.validateToken(token).get("role", String.class));
+        assertEquals("SERVICE", claims.get("type", String.class));
+        assertEquals("INTERNAL", claims.get("role", String.class));
+        assertEquals("processing-service", claims.getSubject());
     }
 }

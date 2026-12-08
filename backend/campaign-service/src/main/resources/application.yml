@@ -1,5 +1,6 @@
 server:
   port: ${SERVER_PORT:8082}
+  shutdown: graceful
 
 spring:
   application:
@@ -7,7 +8,7 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/hireblind_campaign}
     username: ${SPRING_DATASOURCE_USERNAME:hireblind}
-    password: ${SPRING_DATASOURCE_PASSWORD:hireblind_dev}
+    password: ${SPRING_DATASOURCE_PASSWORD}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -20,13 +21,19 @@ spring:
     locations: classpath:db/migration
 
 jwt:
-  secret: ${JWT_SECRET:hireblind-phase1-shared-hmac-secret-key-that-is-at-least-256-bits-long}
+  # Required. Must be identical across all services and at least 32 bytes long.
+  secret: ${JWT_SECRET}
 
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
 
 logging:
   pattern:

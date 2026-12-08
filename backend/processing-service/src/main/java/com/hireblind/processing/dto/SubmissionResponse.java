@@ -5,7 +5,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Submission response — NEVER includes raw PII.
+ * Submission response. Direct PII fields are null unless the viewer is OWNER/ADMIN and the
+ * identity has been explicitly revealed.
  */
 public record SubmissionResponse(
         UUID id,
@@ -32,5 +33,9 @@ public record SubmissionResponse(
         boolean flaggedSuspicious,
         String flagReason,
         boolean sanitizedContentRemoved,
-        List<String> experienceGaps
+        List<String> experienceGaps,
+        /** Applicant-supplied resume link; only populated after an identity reveal. */
+        String resumeUrl,
+        /** Whether an ingested resume file is available for (post-reveal) download. */
+        boolean hasResumeFile
 ) {}

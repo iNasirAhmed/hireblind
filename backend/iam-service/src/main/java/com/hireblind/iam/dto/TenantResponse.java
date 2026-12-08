@@ -1,5 +1,7 @@
 package com.hireblind.iam.dto;
 
+import com.hireblind.iam.entity.Tenant;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -15,4 +17,17 @@ public record TenantResponse(
         String website,
         String logoUrl,
         Instant createdAt
-) {}
+) {
+    public static TenantResponse from(Tenant tenant) {
+        return new TenantResponse(
+                tenant.getId(),
+                tenant.getCompanyName(),
+                tenant.getSlug(),
+                tenant.getCompanySize(),
+                tenant.getIndustry(),
+                tenant.getWebsite(),
+                tenant.getLogoUrl(),
+                tenant.getCreatedAt()
+        );
+    }
+}

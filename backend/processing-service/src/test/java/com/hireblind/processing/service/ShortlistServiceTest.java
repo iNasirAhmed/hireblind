@@ -4,141 +4,127 @@ import com.hireblind.processing.dto.CampaignResponse;
 import com.hireblind.processing.entity.ProcessingStatus;
 import com.hireblind.processing.entity.Submission;
 import com.hireblind.processing.repository.SubmissionRepository;
-import com.hireblind.processing.security.JwtUtil;
+import com.hireblind.processing.security.AuthenticatedUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.javamail.JavaMailSender;
 
-import java.math.BigDecimal;
-import java.time.Instant;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
 
 @ExtendWith(MockitoExtension.class)
 class ShortlistServiceTest {
 
-    @Mock
-    private SubmissionRepository submissionRepository;
+    private static final UUID TENANT = UUID.randomUUID();
 
-    @Mock
-    private JwtUtil jwtUtil;
-
-    @Mock
-    private JavaMailSender mailSender;
+    @Mock private SubmissionRepository submissionRepository;
+    @Mock private CampaignClient campaignClient;
+    @Mock private AuditClient auditClient;
+    @Mock private JavaMailSender mailSender;
 
     private ShortlistService shortlistService;
+    private final AuthenticatedUser recruiter =
+            new AuthenticatedUser(UUID.randomUUID(), "recruiter@example.com", "RECRUITER", TENANT);
 
     @BeforeEach
     void setUp() {
-        shortlistService = spy(new ShortlistService(
-                submissionRepository, 
-                jwtUtil, 
-                org.springframework.web.reactive.function.client.WebClient.builder(), 
-                new org.springframework.web.client.RestTemplate(), 
-                "http://dummy-campaign", 
-                "http://dummy-audit", 
-                mailSender
-        ));
+        shortlistService = new ShortlistService(submissionRepository, campaignClient, auditClient, mailSender);
     }
 
     @Test
-    void testShortlistSingleCandidate_PromoteToPrimary() {
-        UUID submissionId = UUID.randomUUID();
+    void shortlistSingleCandidateFillsPrimaryFirst() {
         UUID campaignId = UUID.randomUUID();
-        String actorEmail = "recruiter@hireblind.local";
-
-        Submission submission = new Submission();
-        submission.setId(submissionId);
-        submission.setCampaignId(campaignId);
-        submission.setPipelineStage("SCREENED");
-        submission.setProcessingStatus(ProcessingStatus.SCORED);
-
-        CampaignResponse campaign = new CampaignResponse();
-        campaign.setId(campaignId);
-        campaign.setTitle("Test Campaign");
-        campaign.setTotalVacancies(2);
-        campaign.setBufferMultiplier(2);
-
-        when(submissionRepository.findById(submissionId)).thenReturn(Optional.of(submission));
-        doReturn(campaign).when(shortlistService).fetchCampaignDetails(campaignId);
+        Submission submission = submission(campaignId, null);
+        when(campaignClient.getForTenant(campaignId, TENANT)).thenReturn(campaign(campaignId, 2, 2));
         when(submissionRepository.countByCampaignIdAndShortlistTier(campaignId, "PRIMARY")).thenReturn(1L);
 
-        shortlistService.shortlistSingleCandidate(submissionId, campaignId, actorEmail);
+        shortlistService.shortlistSingleCandidate(submission.getId(), campaignId, recruiter);
 
         assertEquals("SHORTLISTED", submission.getPipelineStage());
         assertEquals("PRIMARY", submission.getShortlistTier());
         assertEquals(2, submission.getShortlistPosition());
-        assertEquals(actorEmail, submission.getShortlistedByActorEmail());
-
+        assertEquals("recruiter@example.com", submission.getShortlistedByActorEmail());
         verify(submissionRepository, times(1)).save(submission);
     }
 
     @Test
-    void testShortlistSingleCandidate_PromoteToBuffer() {
-        UUID submissionId = UUID.randomUUID();
+    void shortlistSingleCandidateFallsBackToBuffer() {
         UUID campaignId = UUID.randomUUID();
-        String actorEmail = "recruiter@hireblind.local";
-
-        Submission submission = new Submission();
-        submission.setId(submissionId);
-        submission.setCampaignId(campaignId);
-        submission.setPipelineStage("SCREENED");
-        submission.setProcessingStatus(ProcessingStatus.SCORED);
-
-        CampaignResponse campaign = new CampaignResponse();
-        campaign.setId(campaignId);
-        campaign.setTitle("Test Campaign");
-        campaign.setTotalVacancies(1);
-        campaign.setBufferMultiplier(2);
-
-        when(submissionRepository.findById(submissionId)).thenReturn(Optional.of(submission));
-        doReturn(campaign).when(shortlistService).fetchCampaignDetails(campaignId);
+        Submission submission = submission(campaignId, null);
+        when(campaignClient.getForTenant(campaignId, TENANT)).thenReturn(campaign(campaignId, 1, 2));
         when(submissionRepository.countByCampaignIdAndShortlistTier(campaignId, "PRIMARY")).thenReturn(1L);
         when(submissionRepository.countByCampaignIdAndShortlistTier(campaignId, "BUFFER")).thenReturn(1L);
 
-        shortlistService.shortlistSingleCandidate(submissionId, campaignId, actorEmail);
+        shortlistService.shortlistSingleCandidate(submission.getId(), campaignId, recruiter);
 
-        assertEquals("SHORTLISTED", submission.getPipelineStage());
         assertEquals("BUFFER", submission.getShortlistTier());
         assertEquals(2, submission.getShortlistPosition());
-
-        verify(submissionRepository, times(1)).save(submission);
     }
 
     @Test
-    void testPromoteToPrimary_Success() {
-        UUID submissionId = UUID.randomUUID();
+    void cannotShortlistIntoAnotherCampaign() {
         UUID campaignId = UUID.randomUUID();
-        String actorEmail = "admin@hireblind.local";
+        Submission submission = submission(UUID.randomUUID(), null);
+        when(campaignClient.getForTenant(campaignId, TENANT)).thenReturn(campaign(campaignId, 1, 1));
 
-        Submission submission = new Submission();
-        submission.setId(submissionId);
-        submission.setCampaignId(campaignId);
-        submission.setShortlistTier("BUFFER");
-        submission.setShortlistPosition(1);
-        submission.setPipelineStage("SHORTLISTED");
+        assertThrows(IllegalStateException.class,
+                () -> shortlistService.shortlistSingleCandidate(submission.getId(), campaignId, recruiter));
+        verify(submissionRepository, never()).save(any());
+    }
 
-        CampaignResponse campaign = new CampaignResponse();
-        campaign.setId(campaignId);
-        campaign.setTitle("Test Campaign");
-        campaign.setTotalVacancies(3);
-        campaign.setBufferMultiplier(2);
+    @Test
+    void cannotActOnAnotherTenantsSubmission() {
+        UUID foreign = UUID.randomUUID();
+        when(submissionRepository.findByIdAndTenantId(foreign, TENANT)).thenReturn(Optional.empty());
 
-        when(submissionRepository.findById(submissionId)).thenReturn(Optional.of(submission));
-        doReturn(campaign).when(shortlistService).fetchCampaignDetails(campaignId);
+        assertThrows(NoSuchElementException.class, () -> shortlistService.rejectCandidate(foreign, "no", recruiter));
+    }
+
+    @Test
+    void promoteToPrimaryUsesNextFreeSlot() {
+        UUID campaignId = UUID.randomUUID();
+        Submission submission = submission(campaignId, "BUFFER");
+        when(campaignClient.getForTenant(campaignId, TENANT)).thenReturn(campaign(campaignId, 3, 2));
         when(submissionRepository.countByCampaignIdAndShortlistTier(campaignId, "PRIMARY")).thenReturn(2L);
 
-        shortlistService.promoteToPrimary(submissionId, actorEmail);
+        shortlistService.promoteToPrimary(submission.getId(), recruiter);
 
         assertEquals("PRIMARY", submission.getShortlistTier());
         assertEquals(3, submission.getShortlistPosition());
-        verify(submissionRepository, times(1)).save(submission);
+    }
+
+    private Submission submission(UUID campaignId, String tier) {
+        Submission s = new Submission();
+        s.setId(UUID.randomUUID());
+        s.setTenantId(TENANT);
+        s.setCampaignId(campaignId);
+        s.setShortlistTier(tier);
+        s.setPipelineStage(tier == null ? "SCREENED" : "SHORTLISTED");
+        s.setProcessingStatus(ProcessingStatus.COMPLETED);
+        when(submissionRepository.findByIdAndTenantId(s.getId(), TENANT)).thenReturn(Optional.of(s));
+        return s;
+    }
+
+    private static CampaignResponse campaign(UUID id, int vacancies, int buffer) {
+        CampaignResponse c = new CampaignResponse();
+        c.setId(id);
+        c.setTenantId(TENANT);
+        c.setTitle("Backend Engineer");
+        c.setStatus("ACTIVE");
+        c.setTotalVacancies(vacancies);
+        c.setBufferMultiplier(buffer);
+        return c;
     }
 }

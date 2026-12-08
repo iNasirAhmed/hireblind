@@ -9,7 +9,7 @@ This document serves as the absolute, single source of truth for the **HireBlind
 **HireBlind** is a B2B SaaS HR screening platform designed to eliminate demographic bias from the early stages of hiring. The platform accomplishes this by **automatically parsing, scoring, and anonymizing candidate resumes** before they are reviewed by recruiters.
 
 ### Non-Negotiable Core Rules
-1. **PII Isolation**: Raw PII (Personally Identifiable Information) must never appear in recruiter-facing response payloads unless an explicit *Reveal Identity* action is executed by an authorized administrator (ADMIN role).
+1. **PII Isolation**: Raw PII (Personally Identifiable Information) must never appear in recruiter-facing response payloads unless an explicit *Reveal Identity* action is executed by an authorized administrator (OWNER or ADMIN role) of the same tenant. Every reveal is audited fail-closed.
 2. **Database Isolation**: Each microservice owns its own database schema. **No cross-service table reads or direct joins are allowed**. Cross-service communication occurs strictly via REST APIs.
 3. **LLM Statelessness**: The LLM (Gemini) is a stateless processor. It acts purely as a parsing and classification utility and must never be the source of truth for campaigns, candidates, permissions, or audit trails.
 4. **Audit Immutability**: All audit records are write-once, read-only, and completely immutable.
@@ -148,7 +148,7 @@ sequenceDiagram
     Proc->>LLM: Send sanitized resume text (Extract skills, work history, score)
     LLM-->>Proc: Return structured JSON classification
     Proc->>DB: Save Submission (DRAFT stage), AnonymizedProfile, & ScoringResult
-    Proc->>Audit: POST /api/audit/events (SUBMISSION_RECEIVED)
+    Proc->>Audit: POST /internal/audit/events (SUBMISSION_RECEIVED)
     Proc-->>GW: Return 201 Created
     GW-->>FE: Render Success Message
 ```
@@ -172,7 +172,7 @@ sequenceDiagram
     GW->>Proc: Forward downstream
     Proc->>DB: Fetch candidate profile by ID
     DB-->>Proc: Return raw candidate name & email
-    Proc->>Audit: POST /api/audit/events (IDENTITY_REVEALED audit record)
+    Proc->>Audit: POST /internal/audit/events (IDENTITY_REVEALED audit record)
     Audit-->>Proc: 201 Created (Audit event persisted in hireblind_audit)
     Proc-->>GW: Return 200 OK (raw candidateName & candidateEmail)
     GW-->>FE: Reveal real name and contact details on screen
@@ -182,17 +182,38 @@ sequenceDiagram
 
 ## 5. Security Architecture
 
-### Role-Based Access Controls (RBAC)
-The platform defines three core roles:
-*   **RECRUITER**: Can view campaigns, list submissions (anonymized profiles), add candidate notes, and update candidate stages. **Strictly forbidden from revealing candidate identities**.
-*   **OWNER**: The default role for a user who registers a new tenant (company). Inherits recruiter privileges, plus full control over campaign publishing, team invites, and subscription metrics.
-*   **ADMIN**: Global administration permissions. Inherits all recruiter and owner privileges, with the exclusive right to **reveal candidate identities** and download raw candidate resumes.
+### Multi-tenancy
+Every access token carries a `tenant_id` claim. Each service reads it into an `AuthenticatedUser`
+principal and scopes **every** user-facing query by it (`campaigns.tenant_id`,
+`submissions.tenant_id`, `incoming_messages.tenant_id`, `audit_events.tenant_id`). A resource
+owned by another tenant is reported as `404`, so ids cannot be probed. Public applications inherit
+the tenant of the (ACTIVE) campaign they target; an IMAP inbox belongs to exactly one tenant
+(`INGESTION_TENANT_ID`).
 
-### JWT Perimeter Verification Filter
-The API Gateway hosts perimeter validation via [JwtValidationFilter.java](file:///home/nasirahmed/Desktop/hireblind/backend/api-gateway/src/main/java/com/hireblind/gateway/filter/JwtValidationFilter.java):
-*   Validates access tokens against the globally shared `jwt.secret`.
-*   Blocks forged, unsigned, or expired tokens *at the perimeter* before they reach downstream microservices.
-*   Bypasses public matching patterns explicitly (e.g. `/api/auth/login`, `/api/campaigns/public/**`, and candidate ingestion `/api/submissions/apply`).
+### Roles (hierarchical)
+`OWNER > ADMIN > RECRUITER > INTERVIEWER`, configured as a Spring Security `RoleHierarchy` in every service.
+*   **INTERVIEWER**: Read anonymised campaigns and candidates.
+*   **RECRUITER**: + notes, shortlisting, rejection, inbox (masked).
+*   **ADMIN**: + campaign management, team invitations, identity reveal, resume download, audit log.
+*   **OWNER**: Created when a company registers; everything an ADMIN can do. Nobody can invite an OWNER or a role above their own.
+
+### Tokens
+| `type` claim | Issued by | Accepted where |
+| :--- | :--- | :--- |
+| `access` | IAM (15 min) | Gateway and all user-facing service routes |
+| `refresh` | IAM (24 h) | `POST /auth/refresh` only |
+| `invitation` | IAM (7 days, single use) | `POST /auth/accept-invite` only |
+| `SERVICE` | processing-service (60 s) | Other services' `/internal/**` routes only; rejected by the gateway |
+
+### Service-to-service API
+`/internal/campaigns/**` and `/internal/audit/events` require a `SERVICE` token and are not routed by
+the gateway, so they are unreachable from the internet. End users can never write audit events.
+
+### Gateway perimeter
+[JwtValidationFilter](backend/api-gateway/src/main/java/com/hireblind/gateway/filter/JwtValidationFilter.java)
+accepts only `access` tokens and an explicit allow-list of public endpoints.
+[RateLimitFilter](backend/api-gateway/src/main/java/com/hireblind/gateway/filter/RateLimitFilter.java)
+limits login, registration, invitation acceptance and public applications per client IP.
 
 ---
 
@@ -232,53 +253,12 @@ If an LLM encounters legacy references to issues, consult this log of modificati
 
 ## 8. Build, Run, & Test Guide
 
-### Local Prerequisites
-*   JDK 17 or higher
-*   Maven 3.8+
-*   NodeJS 20+
-*   Docker & Docker Compose
-
-### Step 1: Compile the Backend
-Because microservices are segregated, execute compilations individually inside each directory:
+See [README.md](README.md) for setup. In short:
 ```bash
-# Example for Campaign Service
-cd backend/campaign-service
-mvn clean package -DskipTests
+cp .env.example .env            # set JWT_SECRET and POSTGRES_PASSWORD
+docker compose up --build -d    # images build from source (multi-stage)
+mvn -f backend/pom.xml verify   # unit tests for every service
+./test_e2e.sh                   # end-to-end checks against the running stack
 ```
-To build all microservices rapidly in one sequence:
-```bash
-for dir in backend/*-service/ backend/api-gateway/; do
-  echo "Building $dir..."
-  (cd "$dir" && mvn clean package -DskipTests)
-done
-```
-
-### Step 2: Spin Up Containers
-Launch PostgreSQL database networks, all 5 microservice containers, and pre-run initialization schemas:
-```bash
-# Root directory containing docker-compose.yml
-docker compose up --build -d
-```
-Verify container states (all must show `healthy`):
-```bash
-docker compose ps
-```
-
-### Step 3: Launch the Frontend
-Navigate into the React source folder and boot the Vite server:
-```bash
-cd frontend
-npm install
-npm run dev
-```
-Open `http://localhost:5173` in your web browser.
-
-### Step 4: Run E2E Verification Tests
-To run standard validation queries mapping authenticated JWT requests, candidate reveals, and immutable audits:
-```bash
-# Seed default users inside iam-service automatically handles auth checks
-./test_e2e.sh
-```
-Seeded test accounts inside IAM migrations:
-*   **ADMIN Account**: `nasirworkspace@gmail.com` | Password: `admin123`
-*   **RECRUITER Account**: `recruiter@hireblind.com` | Password: `recruiterStrongPass123`
+No accounts are seeded: create one with `POST /api/auth/register` or the Register page. The
+accounts seeded by IAM migration V4 are disabled by V5.

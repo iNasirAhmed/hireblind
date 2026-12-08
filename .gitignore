@@ -1,10 +1,20 @@
-AGENTS.md
-node_modules/
+# Secrets
 .env
-*.class
+.env.*
+!.env.example
+
+# Build output
 target/
 dist/
-.idea/
+node_modules/
+*.class
 *.log
+
+# IDE / OS
+.idea/
 .vscode/
+*.iml
 .DS_Store
+
+# Local agent notes
+AGENTS.md

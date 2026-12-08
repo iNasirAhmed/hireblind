@@ -6,10 +6,12 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Campaign response DTO — safe to expose externally.
+ * Campaign response for members of the owning tenant and for internal services.
+ * Not for anonymous callers: see {@link PublicCampaignResponse}.
  */
 public record CampaignResponse(
         UUID id,
+        UUID tenantId,
         String title,
         String description,
         List<String> requiredSkills,

@@ -10,6 +10,7 @@ import { Badge } from '../components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { EmptyState, MetricCard, PageHeader, SectionCard, StatusBadge } from '../components/ui/page';
 import { candidateRoute, formatDate, safeCandidateLabel, scoreClasses, statusClasses, titleCaseStatus } from '../lib/display';
+import { hasAdminPrivileges } from '../lib/roles';
 
 interface PipelineStage {
   id: string;
@@ -121,7 +122,7 @@ export default function CampaignDetail() {
     return <div className="rounded-lg border border-slate-200 bg-white p-8 text-sm text-slate-500">Campaign not found.</div>;
   }
 
-  const isAdmin = user?.role === 'ADMIN' || user?.role === 'OWNER';
+  const isAdmin = hasAdminPrivileges(user?.role);
   const shortlistedCount = submissions.filter((s) => s.pipelineStage === 'SHORTLISTED').length;
   const rejectedCount = submissions.filter((s) => s.pipelineStage === 'REJECTED').length;
   const publicApplicationUrl = campaign.publicSlug ? `${window.location.origin}/apply/${campaign.publicSlug}` : '';
@@ -199,7 +200,7 @@ export default function CampaignDetail() {
         <SectionCard
           title="Anonymized candidates"
           description="Ranked by match score. PII remains hidden until an authorized reveal."
-          action={user?.role === 'ADMIN' && campaign.status === 'CLOSED' && (
+          action={isAdmin && campaign.status === 'CLOSED' && (
             <Button onClick={() => generateShortlistMutation.mutate()} disabled={generateShortlistMutation.isPending} className="bg-blue-700 text-white hover:bg-blue-800">
               {generateShortlistMutation.isPending ? 'Generating...' : 'Generate shortlist'}
             </Button>
@@ -360,7 +361,7 @@ export default function CampaignDetail() {
         </DialogContent>
       </Dialog>
 
-      {user?.role === 'ADMIN' && campaign.status === 'ARCHIVED' && (
+      {isAdmin && campaign.status === 'ARCHIVED' && (
         <SectionCard title="Danger zone" description="Permanent deletion removes campaign records from the campaign service." className="border-rose-200" contentClassName="p-5">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>

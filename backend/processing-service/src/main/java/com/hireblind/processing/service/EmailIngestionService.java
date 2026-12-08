@@ -17,7 +17,15 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+/**
+ * Polls the configured IMAP mailbox for applications.
+ *
+ * <p>A mailbox belongs to exactly one tenant ({@code ingestion.tenant-id}); every message it
+ * receives, and every submission created from it, is owned by that tenant. Polling is disabled
+ * unless both IMAP and the owning tenant are configured.
+ */
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -25,6 +33,13 @@ public class EmailIngestionService {
 
     private final IncomingMessageRepository incomingMessageRepository;
     private final DocumentParsingService documentParsingService;
+    private final AtomicBoolean polling = new AtomicBoolean(false);
+
+    @Value("${imap.enabled:false}")
+    private boolean imapEnabled;
+
+    @Value("${ingestion.tenant-id:}")
+    private String ingestionTenantId;
 
     @Value("${imap.host}")
     private String imapHost;
@@ -38,9 +53,46 @@ public class EmailIngestionService {
     @Value("${imap.password}")
     private String imapPassword;
 
+    /** Tenant that owns the mailbox, or {@code null} when ingestion is not configured. */
+    public UUID ingestionTenant() {
+        if (!imapEnabled || ingestionTenantId == null || ingestionTenantId.isBlank()) {
+            return null;
+        }
+        return UUID.fromString(ingestionTenantId.trim());
+    }
+
     @Scheduled(fixedDelayString = "${imap.polling.fixed-delay:300000}")
-    public void pollEmails() {
-        log.info("Starting IMAP polling for {}", imapUsername);
+    public void scheduledPoll() {
+        if (ingestionTenant() != null) {
+            pollEmails();
+        }
+    }
+
+    /**
+     * Fetches unread messages. Runs at most once at a time; a concurrent call returns immediately.
+     *
+     * @return {@code false} if a poll was already running
+     * @throws IllegalStateException if ingestion is not configured
+     */
+    public boolean pollEmails() {
+        UUID tenantId = ingestionTenant();
+        if (tenantId == null) {
+            throw new IllegalStateException("Email ingestion is not configured");
+        }
+        if (!polling.compareAndSet(false, true)) {
+            log.info("IMAP poll already in progress; skipping");
+            return false;
+        }
+        try {
+            doPoll(tenantId);
+            return true;
+        } finally {
+            polling.set(false);
+        }
+    }
+
+    private void doPoll(UUID tenantId) {
+        log.info("Starting IMAP polling for tenant {}", tenantId);
 
         Properties properties = new Properties();
         properties.put("mail.store.protocol", "imaps");
@@ -61,7 +113,7 @@ public class EmailIngestionService {
 
                 for (Message message : messages) {
                     try {
-                        processMessage(message);
+                        processMessage(message, tenantId);
                         message.setFlag(Flags.Flag.SEEN, true);
                     } catch (Exception e) {
                         log.error("Failed to process message {}: {}", message.getMessageNumber(), e.getMessage(), e);
@@ -73,7 +125,7 @@ public class EmailIngestionService {
         }
     }
 
-    private void processMessage(Message message) throws MessagingException, IOException {
+    private void processMessage(Message message, UUID tenantId) throws MessagingException, IOException {
         MimeMessage mimeMessage = (MimeMessage) message;
         String messageId = mimeMessage.getMessageID();
 
@@ -108,6 +160,7 @@ public class EmailIngestionService {
 
         IncomingMessage incomingMessage = IncomingMessage.builder()
                 .id(incomingMessageId)
+                .tenantId(tenantId)
                 .sourceMessageId(messageId != null ? messageId : UUID.randomUUID().toString())
                 .subject(subject)
                 .receivedAt(OffsetDateTime.ofInstant(message.getReceivedDate() != null ? message.getReceivedDate().toInstant() : java.time.Instant.now(), ZoneId.systemDefault()))

@@ -1,5 +1,6 @@
 server:
   port: ${SERVER_PORT:8083}
+  shutdown: graceful
 
 spring:
   application:
@@ -7,7 +8,7 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/hireblind_processing}
     username: ${SPRING_DATASOURCE_USERNAME:hireblind}
-    password: ${SPRING_DATASOURCE_PASSWORD:hireblind_dev}
+    password: ${SPRING_DATASOURCE_PASSWORD}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -20,7 +21,8 @@ spring:
     locations: classpath:db/migration
 
 jwt:
-  secret: ${JWT_SECRET:hireblind-phase1-shared-hmac-secret-key-that-is-at-least-256-bits-long}
+  # Required. Must be identical across all services and at least 32 bytes long.
+  secret: ${JWT_SECRET}
 
 audit:
   service:
@@ -35,6 +37,11 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
 
 logging:
   pattern:
@@ -48,10 +55,19 @@ llm:
     model:
       name: ${LLM_MODEL_NAME:gemini-2.0-flash-lite}
 
+processing:
+  resume-storage-dir: ${RESUME_STORAGE_DIR:/app/resumes}
+
+# Email ingestion is opt-in. The mailbox belongs to a single tenant, which owns every
+# message and submission it produces.
+ingestion:
+  tenant-id: ${INGESTION_TENANT_ID:}
+
 imap:
-  host: ${IMAP_HOST:imap.example.com}
+  enabled: ${IMAP_ENABLED:false}
+  host: ${IMAP_HOST:}
   port: ${IMAP_PORT:993}
-  username: ${IMAP_USERNAME:ingest@hireblind.com}
-  password: ${IMAP_PASSWORD:secret}
+  username: ${IMAP_USERNAME:}
+  password: ${IMAP_PASSWORD:}
   polling:
     fixed-delay: 300000 # 5 minutes

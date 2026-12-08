@@ -87,6 +87,8 @@ public class LlmClientService {
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
                 .baseUrl("https://generativelanguage.googleapis.com/v1beta")
                 .defaultHeader(org.springframework.http.HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                // Sent as a header rather than a query parameter so the key never appears in URLs or access logs.
+                .defaultHeader("x-goog-api-key", apiKey)
                 .build();
     }
 
@@ -112,7 +114,6 @@ public class LlmClientService {
         String responseBody = webClient.post()
                 .uri(uriBuilder -> uriBuilder
                         .path("/models/{model}:generateContent")
-                        .queryParam("key", apiKey)
                         .build(modelName))
                 .bodyValue(requestBody)
                 .retrieve()
@@ -135,6 +136,8 @@ public class LlmClientService {
                 .doOnError(e -> log.error("Error calling Gemini API: {}", e.getMessage()))
                 .retryWhen(
                         Retry.backoff(3, Duration.ofSeconds(2))
+                                // A rejected prompt will be rejected again; only retry transient failures.
+                                .filter(e -> !(e instanceof MalformedLlmResponseException))
                 )
                 .block();
 
@@ -163,7 +166,6 @@ public class LlmClientService {
         String responseBody = webClient.post()
                 .uri(uriBuilder -> uriBuilder
                         .path("/models/{model}:generateContent")
-                        .queryParam("key", apiKey)
                         .build(modelName))
                 .bodyValue(requestBody)
                 .retrieve()
@@ -186,6 +188,8 @@ public class LlmClientService {
                 .doOnError(e -> log.error("Error calling Gemini API: {}", e.getMessage()))
                 .retryWhen(
                         Retry.backoff(3, Duration.ofSeconds(2))
+                                // A rejected prompt will be rejected again; only retry transient failures.
+                                .filter(e -> !(e instanceof MalformedLlmResponseException))
                 )
                 .block();
 
@@ -338,10 +342,10 @@ public class LlmClientService {
             
             return parsed;
         } catch (JsonProcessingException e) {
-            log.error("Failed to parse Gemini JSON: {}", geminiResponse, e);
+            log.error("Failed to parse Gemini JSON ({} chars): {}", lengthOf(geminiResponse), e.getOriginalMessage());
             throw new MalformedLlmResponseException("Failed to parse Gemini JSON", e);
         } catch (Exception e) {
-            log.error("Unexpected error parsing Gemini response: {}", geminiResponse, e);
+            log.error("Unexpected error parsing Gemini response ({} chars)", lengthOf(geminiResponse), e);
             throw new MalformedLlmResponseException("Unexpected error parsing Gemini response", e);
         }
     }
@@ -366,7 +370,6 @@ public class LlmClientService {
         String responseBody = webClient.post()
                 .uri(uriBuilder -> uriBuilder
                         .path("/models/{model}:generateContent")
-                        .queryParam("key", apiKey)
                         .build(modelName))
                 .bodyValue(requestBody)
                 .retrieve()
@@ -384,6 +387,8 @@ public class LlmClientService {
                 .doOnError(e -> log.error("Error calling Gemini API for campaign matching: {}", e.getMessage()))
                 .retryWhen(
                         Retry.backoff(3, Duration.ofSeconds(2))
+                                // A rejected prompt will be rejected again; only retry transient failures.
+                                .filter(e -> !(e instanceof MalformedLlmResponseException))
                 )
                 .block();
 
@@ -409,8 +414,13 @@ public class LlmClientService {
             
             return objectMapper.readValue(content.trim(), CampaignMatchResult.class);
         } catch (Exception e) {
-            log.error("Failed to parse campaign match response: {}", geminiResponse, e);
+            log.error("Failed to parse campaign match response ({} chars): {}", lengthOf(geminiResponse), e.getMessage());
             return new CampaignMatchResult(null, "LOW");
         }
+    }
+
+    /** Model output contains candidate PII, so only its size is ever logged. */
+    private static int lengthOf(String value) {
+        return value == null ? 0 : value.length();
     }
 }

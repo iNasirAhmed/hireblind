@@ -11,11 +11,18 @@ import java.util.UUID;
 
 @Repository
 public interface CampaignRepository extends JpaRepository<Campaign, UUID> {
-    Optional<Campaign> findByPublicSlug(String publicSlug);
 
-    List<Campaign> findByStatus(CampaignStatus status);
+    Optional<Campaign> findByIdAndTenantId(UUID id, UUID tenantId);
 
-    List<Campaign> findByOwnerUserId(UUID ownerUserId);
+    List<Campaign> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
 
-    long countByStatus(CampaignStatus status);
+    List<Campaign> findByTenantIdAndStatusOrderByCreatedAtDesc(UUID tenantId, CampaignStatus status);
+
+    Optional<Campaign> findByPublicSlugAndStatus(String publicSlug, CampaignStatus status);
+
+    boolean existsByPublicSlug(String publicSlug);
+
+    long countByTenantId(UUID tenantId);
+
+    long countByTenantIdAndStatus(UUID tenantId, CampaignStatus status);
 }

@@ -9,9 +9,17 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.util.Date;
 
+/**
+ * Validates user tokens and mints short-lived SERVICE tokens for calls to other services'
+ * {@code /internal} APIs.
+ */
 @Component
 public class JwtUtil {
+
+    static final String SERVICE_NAME = "processing-service";
+    private static final long SERVICE_TOKEN_TTL_MS = 60_000;
 
     private final SecretKey signingKey;
 
@@ -27,18 +35,18 @@ public class JwtUtil {
                 .getPayload();
     }
 
-    public String generateToken(String subject, String role) {
-        return generateToken(subject, role, "USER");
-    }
-
-    public String generateToken(String subject, String role, String type) {
-        String normalizedRole = role != null && role.startsWith("ROLE_") ? role.substring(5) : role;
+    /**
+     * A SERVICE token is only honoured on other services' {@code /internal/**} routes and is
+     * rejected by the gateway, so it can never act as an end user.
+     */
+    public String generateServiceToken() {
+        long now = System.currentTimeMillis();
         return Jwts.builder()
-                .subject(subject)
-                .claim("role", normalizedRole)
-                .claim("type", type)
-                .issuedAt(new java.util.Date())
-                .expiration(new java.util.Date(System.currentTimeMillis() + 3600000)) // 1 hour
+                .subject(SERVICE_NAME)
+                .claim("role", "INTERNAL")
+                .claim("type", "SERVICE")
+                .issuedAt(new Date(now))
+                .expiration(new Date(now + SERVICE_TOKEN_TTL_MS))
                 .signWith(signingKey)
                 .compact();
     }

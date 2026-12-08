@@ -39,6 +39,10 @@ public class Campaign {
     @Column(name = "owner_user_id", nullable = false)
     private UUID ownerUserId;
 
+    /** Owning tenant. Every query on behalf of a user is scoped by this column. */
+    @Column(name = "tenant_id")
+    private UUID tenantId;
+
     @Column(name = "total_vacancies", nullable = false)
     private Integer totalVacancies = 1;
 
@@ -102,6 +106,8 @@ public class Campaign {
     public CampaignStatus getStatus() { return status; }
     public void setStatus(CampaignStatus status) { this.status = status; }
 
+    public UUID getTenantId() { return tenantId; }
+    public void setTenantId(UUID tenantId) { this.tenantId = tenantId; }
     public UUID getOwnerUserId() { return ownerUserId; }
     public void setOwnerUserId(UUID ownerUserId) { this.ownerUserId = ownerUserId; }
 
