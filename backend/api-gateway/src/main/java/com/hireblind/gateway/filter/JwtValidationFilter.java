@@ -10,33 +10,47 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
-import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpRequest;
-import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
+import java.util.Set;
 
 /**
- * Validates JWT access tokens at the Gateway perimeter.
+ * Validates JWT access tokens at the gateway perimeter.
+ *
+ * <p>Only end-user {@code access} tokens are accepted from the outside world. Refresh,
+ * invitation and service-to-service tokens are rejected here so they can never be replayed
+ * against public routes. Downstream services re-validate every token (defence in depth).
  */
 @Component
 public class JwtValidationFilter implements GlobalFilter, Ordered {
 
     private static final Logger log = LoggerFactory.getLogger(JwtValidationFilter.class);
-    private static final String AUTHORIZATION_HEADER = "Authorization";
-    private static final String CORRELATION_ID_HEADER = "X-Correlation-ID";
+    private static final String BEARER_PREFIX = "Bearer ";
+    private static final String ACCESS_TOKEN_TYPE = "access";
+
+    /** Auth endpoints that are reachable without a token. Anything else under /api/auth requires one. */
+    private static final Set<String> PUBLIC_AUTH_PATHS = Set.of(
+            "/api/auth/login",
+            "/api/auth/refresh",
+            "/api/auth/register",
+            "/api/auth/google",
+            "/api/auth/accept-invite",
+            "/api/auth/verify"
+    );
 
     private final SecretKey signingKey;
+    private final GatewayErrorWriter errorWriter;
 
-    public JwtValidationFilter(@Value("${jwt.secret}") String secret) {
+    public JwtValidationFilter(@Value("${jwt.secret}") String secret, GatewayErrorWriter errorWriter) {
         this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.errorWriter = errorWriter;
     }
 
     @Override
@@ -44,92 +58,50 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
         ServerHttpRequest request = exchange.getRequest();
         String path = request.getPath().value();
 
-        // 1. Bypass validation for public endpoints
-        if (isPublicPath(path)) {
+        if (HttpMethod.OPTIONS.equals(request.getMethod()) || isPublic(request.getMethod(), path)) {
             return chain.filter(exchange);
         }
 
-        // 2. Validate Authorization header
-        String authHeader = request.getHeaders().getFirst(AUTHORIZATION_HEADER);
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            log.warn("Missing or invalid Authorization header for path: {}", path);
-            return handleUnauthorized(exchange, "Missing or invalid authorization token");
+        String authHeader = request.getHeaders().getFirst("Authorization");
+        if (authHeader == null || !authHeader.startsWith(BEARER_PREFIX)) {
+            log.debug("Missing bearer token for path: {}", path);
+            return errorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "Missing or invalid authorization token");
         }
 
-        String token = authHeader.substring(7);
-
-        // 3. Decode & Verify JWT
         try {
             Claims claims = Jwts.parser()
                     .verifyWith(signingKey)
                     .build()
-                    .parseSignedClaims(token)
+                    .parseSignedClaims(authHeader.substring(BEARER_PREFIX.length()))
                     .getPayload();
 
-            // Verify it is an access token, not a refresh or invitation token
-            String type = claims.get("type", String.class);
-            if (type == null || (!type.equals("access") && !type.equals("SERVICE"))) {
-                log.warn("Invalid token type for path: {}, type: {}", path, type);
-                return handleUnauthorized(exchange, "Invalid token type");
+            if (!ACCESS_TOKEN_TYPE.equals(claims.get("type", String.class))) {
+                log.warn("Rejected non-access token at gateway for path: {}", path);
+                return errorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "Invalid token type");
             }
-
-            log.debug("JWT successfully verified at gateway for subject: {}", claims.getSubject());
             return chain.filter(exchange);
-
-        } catch (JwtException e) {
-            log.warn("JWT validation failed at gateway for path: {}. Error: {}", path, e.getMessage());
-            return handleUnauthorized(exchange, "Invalid or expired token");
-        } catch (Exception e) {
-            log.error("Unexpected error validating JWT at gateway", e);
-            return handleUnauthorized(exchange, "An unexpected validation error occurred");
+        } catch (JwtException | IllegalArgumentException e) {
+            log.debug("JWT validation failed at gateway for path {}: {}", path, e.getMessage());
+            return errorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "Invalid or expired token");
         }
     }
 
-    private boolean isPublicPath(String path) {
-        // Auth endpoints (excluding auth/me which requires token)
-        if (path.startsWith("/api/auth/") && !path.equals("/api/auth/me")) {
+    static boolean isPublic(HttpMethod method, String path) {
+        if (PUBLIC_AUTH_PATHS.contains(path)) {
             return true;
         }
-        // Public campaign views
-        if (path.startsWith("/api/campaigns/public/")) {
+        if (HttpMethod.GET.equals(method) && path.startsWith("/api/campaigns/public/")) {
             return true;
         }
-        // Public submissions apply
-        if (path.equals("/api/submissions/apply")) {
+        if (HttpMethod.POST.equals(method) && path.equals("/api/submissions/apply")) {
             return true;
         }
-        // Actuator endpoints
-        if (path.startsWith("/actuator")) {
-            return true;
-        }
-        return false;
-    }
-
-    private Mono<Void> handleUnauthorized(ServerWebExchange exchange, String message) {
-        ServerHttpResponse response = exchange.getResponse();
-        response.setStatusCode(HttpStatus.UNAUTHORIZED);
-        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-
-        String correlationId = exchange.getRequest().getHeaders().getFirst(CORRELATION_ID_HEADER);
-        if (correlationId == null) {
-            correlationId = "";
-        }
-
-        String body = String.format(
-                "{\"timestamp\":\"%s\",\"status\":401,\"error\":\"Unauthorized\",\"message\":\"%s\",\"path\":\"%s\",\"correlationId\":\"%s\"}",
-                Instant.now().toString(),
-                message,
-                exchange.getRequest().getURI().getPath(),
-                correlationId
-        );
-
-        DataBuffer buffer = response.bufferFactory().wrap(body.getBytes(StandardCharsets.UTF_8));
-        return response.writeWith(Mono.just(buffer));
+        return path.equals("/actuator/health") || path.startsWith("/actuator/health/");
     }
 
     @Override
     public int getOrder() {
-        // Run immediately after GatewayLoggingFilter (which is Ordered.HIGHEST_PRECEDENCE)
-        return Ordered.HIGHEST_PRECEDENCE + 1;
+        // After correlation-id logging and rate limiting.
+        return Ordered.HIGHEST_PRECEDENCE + 2;
     }
 }

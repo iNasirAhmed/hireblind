@@ -11,43 +11,46 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.util.UUID;
+import java.util.regex.Pattern;
 
+/**
+ * Assigns a correlation id to every request (or propagates a well-formed one supplied by the
+ * client) and writes a single access-log line per request.
+ */
 @Component
 public class GatewayLoggingFilter implements GlobalFilter, Ordered {
 
+    static final String CORRELATION_ID_HEADER = "X-Correlation-ID";
+
     private static final Logger log = LoggerFactory.getLogger(GatewayLoggingFilter.class);
-    private static final String CORRELATION_ID_HEADER = "X-Correlation-ID";
+    /** Accept only short, log-safe ids from clients; anything else is replaced. */
+    private static final Pattern SAFE_CORRELATION_ID = Pattern.compile("^[A-Za-z0-9-]{8,64}$");
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         long startTime = System.currentTimeMillis();
         ServerHttpRequest request = exchange.getRequest();
-        String correlationId = request.getHeaders().getFirst(CORRELATION_ID_HEADER);
-        if (correlationId == null || correlationId.trim().isEmpty()) {
-            correlationId = UUID.randomUUID().toString();
-            ServerHttpRequest modifiedRequest = request.mutate()
-                    .header(CORRELATION_ID_HEADER, correlationId)
-                    .build();
-            exchange = exchange.mutate().request(modifiedRequest).build();
-        }
-        
-        final String finalCorrelationId = correlationId;
-        exchange.getResponse().getHeaders().set(CORRELATION_ID_HEADER, finalCorrelationId);
 
-        final ServerWebExchange finalExchange = exchange;
-        final ServerHttpRequest finalRequest = finalExchange.getRequest();
+        String incoming = request.getHeaders().getFirst(CORRELATION_ID_HEADER);
+        String correlationId = incoming != null && SAFE_CORRELATION_ID.matcher(incoming).matches()
+                ? incoming
+                : UUID.randomUUID().toString();
 
-        return chain.filter(finalExchange).then(Mono.fromRunnable(() -> {
-            long duration = System.currentTimeMillis() - startTime;
-            Integer statusCode = finalExchange.getResponse().getStatusCode() != null ? 
-                    finalExchange.getResponse().getStatusCode().value() : null;
+        ServerHttpRequest mutated = request.mutate()
+                .headers(h -> h.set(CORRELATION_ID_HEADER, correlationId))
+                .build();
+        ServerWebExchange mutatedExchange = exchange.mutate().request(mutated).build();
+        mutatedExchange.getResponse().getHeaders().set(CORRELATION_ID_HEADER, correlationId);
+
+        return chain.filter(mutatedExchange).doFinally(signal -> {
+            var status = mutatedExchange.getResponse().getStatusCode();
             log.info("GatewayAccessLog: method={}, path={}, status={}, correlationId={}, duration={}ms",
-                    finalRequest.getMethod(),
-                    finalRequest.getPath(),
-                    statusCode,
-                    finalCorrelationId,
-                    duration);
-        }));
+                    mutated.getMethod(),
+                    mutated.getPath().value(),
+                    status != null ? status.value() : null,
+                    correlationId,
+                    System.currentTimeMillis() - startTime);
+        });
     }
 
     @Override
