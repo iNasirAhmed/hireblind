@@ -2,6 +2,7 @@ package com.hireblind.iam.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
 public record GoogleUserInfo(
     String email,
     String name,

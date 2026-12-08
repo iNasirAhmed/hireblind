@@ -1,7 +1,9 @@
 package com.hireblind.iam.dto;
 
-import java.util.UUID;
+import com.hireblind.iam.entity.User;
+
 import java.time.Instant;
+import java.util.UUID;
 
 public record TeamMemberDto(
         UUID id,
@@ -10,4 +12,15 @@ public record TeamMemberDto(
         String role,
         String status,
         Instant createdAt
-) {}
+) {
+    public static TeamMemberDto from(User user) {
+        return new TeamMemberDto(
+                user.getId(),
+                user.getEmail(),
+                user.getFullName(),
+                user.getRole().name(),
+                user.getStatus().name(),
+                user.getCreatedAt()
+        );
+    }
+}

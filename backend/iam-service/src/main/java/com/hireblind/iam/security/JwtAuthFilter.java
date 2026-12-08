@@ -18,15 +18,17 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.UUID;
 
 /**
- * JWT authentication filter. Extracts and validates Bearer tokens,
- * then sets the SecurityContext for downstream handlers.
+ * Authenticates requests carrying a Bearer access token. Refresh, invitation and service tokens
+ * are never accepted as a request credential.
  */
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(JwtAuthFilter.class);
+    private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtService jwtService;
 
@@ -39,43 +41,33 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String authHeader = request.getHeader("Authorization");
-
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            filterChain.doFilter(request, response);
-            return;
+        if (authHeader != null && authHeader.startsWith(BEARER_PREFIX)) {
+            authenticate(authHeader.substring(BEARER_PREFIX.length()), request);
         }
+        filterChain.doFilter(request, response);
+    }
 
-        String token = authHeader.substring(7);
-
+    private void authenticate(String token, HttpServletRequest request) {
         try {
             Claims claims = jwtService.validateToken(token);
-            String userId = claims.getSubject();
-            String role = claims.get("role", String.class);
-            String type = claims.get("type", String.class);
-
-            if ("SERVICE".equalsIgnoreCase(type)) {
-                log.warn("SERVICE token rejected on user-facing endpoint: {}", request.getRequestURI());
-                filterChain.doFilter(request, response);
+            if (!JwtService.TYPE_ACCESS.equals(claims.get("type", String.class))) {
+                log.warn("Non-access token presented as credential on {}", request.getRequestURI());
                 return;
             }
+            String role = claims.get("role", String.class);
+            String tenantClaim = claims.get("tenant_id", String.class);
+            AuthenticatedUser principal = new AuthenticatedUser(
+                    UUID.fromString(claims.getSubject()),
+                    claims.get("email", String.class),
+                    role,
+                    tenantClaim == null || tenantClaim.isBlank() ? null : UUID.fromString(tenantClaim));
 
-            String authority = role != null && role.startsWith("ROLE_") ? role : "ROLE_" + role;
-
-            UsernamePasswordAuthenticationToken authToken =
-                    new UsernamePasswordAuthenticationToken(
-                            userId,
-                            null,
-                            List.of(new SimpleGrantedAuthority(authority))
-                    );
-            authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-
-            SecurityContextHolder.getContext().setAuthentication(authToken);
-            log.debug("Authenticated user: {} with role: {}", userId, role);
-
-        } catch (JwtException e) {
-            log.warn("JWT auth failed: {}", e.getMessage());
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    principal, null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+        } catch (JwtException | IllegalArgumentException e) {
+            log.debug("JWT authentication failed: {}", e.getMessage());
         }
-
-        filterChain.doFilter(request, response);
     }
 }

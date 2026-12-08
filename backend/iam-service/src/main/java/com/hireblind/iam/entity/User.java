@@ -23,8 +23,9 @@ public class User {
     @JoinColumn(name = "invited_by")
     private User invitedBy;
 
-    @Column(length = 20)
-    private String status = "ACTIVE";
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20, nullable = false)
+    private UserStatus status = UserStatus.ACTIVE;
 
     @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
@@ -73,8 +74,13 @@ public class User {
     public User getInvitedBy() { return invitedBy; }
     public void setInvitedBy(User invitedBy) { this.invitedBy = invitedBy; }
 
-    public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
+    public UserStatus getStatus() { return status; }
+    public void setStatus(UserStatus status) { this.status = status; }
+
+    /** True when the account may sign in. */
+    public boolean canSignIn() {
+        return enabled && status != UserStatus.DISABLED && status != UserStatus.INVITED;
+    }
 
     public String getAvatarUrl() { return avatarUrl; }
     public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }

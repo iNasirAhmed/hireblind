@@ -4,10 +4,12 @@ import com.hireblind.iam.dto.LoginRequest;
 import com.hireblind.iam.dto.LoginResponse;
 import com.hireblind.iam.dto.RegistrationRequest;
 import com.hireblind.iam.dto.RegistrationResponse;
+import com.hireblind.iam.dto.TenantResponse;
+import com.hireblind.iam.dto.UpdateTenantRequest;
 import com.hireblind.iam.dto.UserResponse;
-import com.hireblind.iam.entity.Role;
 import com.hireblind.iam.entity.Tenant;
 import com.hireblind.iam.entity.User;
+import com.hireblind.iam.entity.UserStatus;
 import com.hireblind.iam.repository.TenantRepository;
 import com.hireblind.iam.repository.UserRepository;
 import io.jsonwebtoken.Claims;
@@ -17,187 +19,155 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.NoSuchElementException;
 import java.util.UUID;
 
 /**
- * Handles authentication operations: login, refresh, and user profile retrieval.
+ * Password authentication, token refresh, registration and self-service profile updates.
+ *
+ * <p>All entity-to-DTO mapping happens inside the transaction so lazy associations
+ * (the user's tenant) are always initialised.
  */
 @Service
 @Transactional
 public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
+    private static final String INVALID_CREDENTIALS = "Invalid email or password";
 
     private final UserRepository userRepository;
     private final TenantRepository tenantRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final AccountProvisioningService provisioningService;
+    /** Hash compared against when the email is unknown, so response time does not reveal account existence. */
+    private final String dummyPasswordHash;
 
-    public AuthService(UserRepository userRepository, TenantRepository tenantRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
+    public AuthService(UserRepository userRepository,
+                       TenantRepository tenantRepository,
+                       PasswordEncoder passwordEncoder,
+                       JwtService jwtService,
+                       AccountProvisioningService provisioningService) {
         this.userRepository = userRepository;
         this.tenantRepository = tenantRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.provisioningService = provisioningService;
+        this.dummyPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    /**
-     * Authenticate user with email/password and return JWT tokens.
-     */
     public LoginResponse login(LoginRequest request) {
-        log.info("Login attempt for email: {}", request.email());
+        String email = AccountProvisioningService.normalizeEmail(request.email());
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
 
-        User user = userRepository.findByEmail(request.email())
-                .orElseThrow(() -> {
-                    log.warn("Login failed: user not found for email: {}", request.email());
-                    return new IllegalArgumentException("Invalid email or password");
-                });
-
-        if (!user.isEnabled()) {
-            log.warn("Login failed: account disabled for email: {}", request.email());
-            throw new IllegalArgumentException("Account is disabled");
+        if (user == null) {
+            passwordEncoder.matches(request.password(), dummyPasswordHash);
+            log.info("Login failed: unknown account");
+            throw new InvalidCredentialsException(INVALID_CREDENTIALS);
         }
-
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            log.warn("Login failed: incorrect password for email: {}", request.email());
-            throw new IllegalArgumentException("Invalid email or password");
+            log.info("Login failed: bad password for user {}", user.getId());
+            throw new InvalidCredentialsException(INVALID_CREDENTIALS);
+        }
+        if (!user.canSignIn()) {
+            log.info("Login refused for user {} in status {}", user.getId(), user.getStatus());
+            throw new InvalidCredentialsException("Account is not active");
         }
 
-        String accessToken = jwtService.generateAccessToken(user.getId(), user.getEmail(), user.getRole().name(), user.getTenant() != null ? user.getTenant().getId() : null);
-        String refreshToken = jwtService.generateRefreshToken(user.getId(), user.getEmail(), user.getRole().name(), user.getTenant() != null ? user.getTenant().getId() : null);
-
-        log.info("Login successful for user: {} (role: {})", user.getEmail(), user.getRole());
-
-        return new LoginResponse(
-                accessToken,
-                refreshToken,
-                toUserResponse(user)
-        );
+        log.info("Login successful for user {} (role: {})", user.getId(), user.getRole());
+        return issueTokens(user);
     }
 
-    /**
-     * Refresh the access token using a valid refresh token.
-     */
     public LoginResponse refresh(String refreshToken) {
-        log.debug("Token refresh attempt");
+        Claims claims = jwtService.validateToken(refreshToken, JwtService.TYPE_REFRESH);
 
-        Claims claims = jwtService.validateToken(refreshToken);
-        String tokenType = claims.get("type", String.class);
-        if (!"refresh".equals(tokenType)) {
-            throw new IllegalArgumentException("Invalid token type for refresh");
+        User user = userRepository.findById(UUID.fromString(claims.getSubject()))
+                .orElseThrow(() -> new InvalidCredentialsException("Invalid refresh token"));
+        if (!user.canSignIn()) {
+            throw new InvalidCredentialsException("Account is not active");
         }
-
-        UUID userId = UUID.fromString(claims.getSubject());
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
-
-        if (!user.isEnabled()) {
-            throw new IllegalArgumentException("Account is disabled");
-        }
-
-        String newAccessToken = jwtService.generateAccessToken(user.getId(), user.getEmail(), user.getRole().name(), user.getTenant() != null ? user.getTenant().getId() : null);
-        String newRefreshToken = jwtService.generateRefreshToken(user.getId(), user.getEmail(), user.getRole().name(), user.getTenant() != null ? user.getTenant().getId() : null);
-
-        log.info("Token refreshed for user: {}", user.getEmail());
-
-        return new LoginResponse(
-                newAccessToken,
-                newRefreshToken,
-                toUserResponse(user)
-        );
+        log.debug("Token refreshed for user {}", user.getId());
+        return issueTokens(user);
     }
 
-    /**
-     * Get user profile from a validated access token.
-     */
-    public UserResponse getCurrentUser(String userId) {
-        User user = userRepository.findById(UUID.fromString(userId))
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
-        return toUserResponse(user);
+    @Transactional(readOnly = true)
+    public UserResponse getCurrentUser(UUID userId) {
+        return UserResponse.from(findUser(userId));
     }
 
-    private UserResponse toUserResponse(User user) {
-        return new UserResponse(
-                user.getId(), 
-                user.getEmail(), 
-                user.getFullName(), 
-                user.getRole().name(),
-                user.getTenant() != null ? user.getTenant().getId() : null,
-                user.getTenant() != null ? user.getTenant().getCompanyName() : null
-        );
-    }
-
-    /**
-     * Register a new company and its owner.
-     */
     public RegistrationResponse register(RegistrationRequest request) {
-        log.info("Registration attempt for company: {}", request.companyName());
+        User owner = provisioningService.createTenantWithOwner(
+                request.companyName(),
+                request.fullName(),
+                request.email(),
+                passwordEncoder.encode(request.password()),
+                // Email verification is not wired up yet; the account can sign in meanwhile.
+                UserStatus.UNVERIFIED,
+                null);
 
-        if (userRepository.findByEmail(request.email()).isPresent()) {
-            throw new IllegalArgumentException("Email already exists");
-        }
-
-        // Create Tenant
-        Tenant tenant = new Tenant();
-        tenant.setCompanyName(request.companyName());
-        tenant.setSlug(generateSlug(request.companyName()));
-        tenant = tenantRepository.save(tenant);
-
-        // Create User
-        User user = new User();
-        user.setEmail(request.email());
-        user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setFullName(request.fullName());
-        user.setRole(Role.OWNER);
-        user.setTenant(tenant);
-        user.setStatus("UNVERIFIED");
-        user = userRepository.save(user);
-
-        // TODO: Email verification logic will be triggered here
-
-        log.info("Registered new company: {} with owner: {}", tenant.getCompanyName(), user.getEmail());
-        return new RegistrationResponse("Registration successful. Please verify your email.", user.getId(), tenant.getId());
+        log.info("Registered tenant {} with owner {}", owner.getTenant().getId(), owner.getId());
+        return new RegistrationResponse(
+                "Registration successful.",
+                owner.getId(),
+                owner.getTenant().getId());
     }
 
-    /**
-     * Verify email via token.
-     */
     public void verifyEmail(String token) {
-        Claims claims = jwtService.validateToken(token);
-        if (!"verification".equals(claims.get("type"))) {
-            throw new IllegalArgumentException("Invalid token type");
+        Claims claims = jwtService.validateToken(token, JwtService.TYPE_VERIFICATION);
+        User user = findUser(UUID.fromString(claims.getSubject()));
+        if (user.getStatus() == UserStatus.UNVERIFIED) {
+            user.setStatus(UserStatus.ACTIVE);
+            log.info("User {} verified their email", user.getId());
         }
-        UUID userId = UUID.fromString(claims.getSubject());
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
-        user.setStatus("ACTIVE");
-        userRepository.save(user);
-        log.info("User {} verified their email", user.getEmail());
     }
 
-    private String generateSlug(String companyName) {
-        String baseSlug = companyName.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
-        String slug = baseSlug;
-        int counter = 1;
-        while (tenantRepository.findBySlug(slug).isPresent()) {
-            slug = baseSlug + "-" + counter;
-            counter++;
-        }
-        return slug;
+    public UserResponse updateProfile(UUID userId, String fullName) {
+        User user = findUser(userId);
+        user.setFullName(fullName.trim());
+        return UserResponse.from(user);
     }
 
-    public User updateProfile(String userId, String fullName) {
-        User user = userRepository.findById(UUID.fromString(userId))
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
-        user.setFullName(fullName);
-        return userRepository.save(user);
-    }
-
-    public Tenant updateTenant(String tenantId, com.hireblind.iam.dto.UpdateTenantRequest request) {
-        Tenant tenant = tenantRepository.findById(UUID.fromString(tenantId))
-                .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
+    public TenantResponse updateTenant(UUID tenantId, UpdateTenantRequest request) {
+        Tenant tenant = findTenant(tenantId);
         if (request.companyName() != null && !request.companyName().isBlank()) {
             tenant.setCompanyName(request.companyName().trim());
         }
-        return tenantRepository.save(tenant);
+        if (request.industry() != null) {
+            tenant.setIndustry(blankToNull(request.industry()));
+        }
+        if (request.companySize() != null) {
+            tenant.setCompanySize(blankToNull(request.companySize()));
+        }
+        if (request.website() != null) {
+            tenant.setWebsite(blankToNull(request.website()));
+        }
+        log.info("Tenant {} profile updated", tenantId);
+        return TenantResponse.from(tenant);
+    }
+
+    public LoginResponse issueTokens(User user) {
+        UUID tenantId = user.getTenant() != null ? user.getTenant().getId() : null;
+        String role = user.getRole().name();
+        return new LoginResponse(
+                jwtService.generateAccessToken(user.getId(), user.getEmail(), role, tenantId),
+                jwtService.generateRefreshToken(user.getId(), user.getEmail(), role, tenantId),
+                UserResponse.from(user));
+    }
+
+    private User findUser(UUID userId) {
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new NoSuchElementException("User not found"));
+    }
+
+    private Tenant findTenant(UUID tenantId) {
+        if (tenantId == null) {
+            throw new IllegalStateException("User does not belong to a tenant");
+        }
+        return tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new NoSuchElementException("Tenant not found"));
+    }
+
+    private static String blankToNull(String value) {
+        return value.isBlank() ? null : value.trim();
     }
 }
