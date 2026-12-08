@@ -22,6 +22,7 @@ import { Skeleton } from '../components/ui/skeleton';
 import { PageHeader, SectionCard, StatusBadge } from '../components/ui/page';
 import { cleanUrlLabel, formatDateTime, jobRoute, safeCandidateLabel, scoreClasses, statusClasses, titleCaseStatus } from '../lib/display';
 import { formatActorName } from '../lib/utils';
+import { hasAdminPrivileges } from '../lib/roles';
 
 interface CandidateSubmission {
   id: string;
@@ -39,6 +40,8 @@ interface CandidateSubmission {
   extractedUrlsJson?: string;
   flaggedSuspicious?: boolean;
   flagReason?: string;
+  resumeUrl?: string | null;
+  hasResumeFile?: boolean;
   yearsOfExperience?: number | null;
   currentJobRole?: string;
   currentCompany?: string;
@@ -171,7 +174,8 @@ export default function CandidateDetail() {
   }
 
   const isRevealed = submission.processingStatus === 'REVEALED' || !!revealedData;
-  const canShowIdentity = user?.role === 'ADMIN' && isRevealed;
+  const isAdmin = hasAdminPrivileges(user?.role);
+  const canShowIdentity = isAdmin && isRevealed;
   const displayName = safeCandidateLabel(submission, canShowIdentity, revealedData);
   const displayEmail = canShowIdentity ? (revealedData?.candidateEmail || submission.candidateEmail) : null;
   const scoreValue = score?.scoreValue ?? submission.matchScore ?? submission.overallScore ?? 0;
@@ -208,7 +212,7 @@ export default function CandidateDetail() {
             <div>
               <h3 className="font-semibold text-amber-950">Suspicious submission activity</h3>
               <p className="mt-1 text-sm leading-6 text-amber-800">This submission was flagged by preprocessing checks and should be reviewed carefully.</p>
-              {user?.role === 'ADMIN' && submission.flagReason && (
+              {isAdmin && submission.flagReason && (
                 <p className="mt-3 rounded-md border border-amber-200 bg-white/70 p-3 text-xs leading-5 text-amber-900">{submission.flagReason}</p>
               )}
             </div>
@@ -228,7 +232,7 @@ export default function CandidateDetail() {
           />
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge className={statusClasses(submission.processingStatus)}>{titleCaseStatus(submission.processingStatus)}</StatusBadge>
-            {user?.role === 'ADMIN' && !isRevealed && !revealedData && (
+            {isAdmin && !isRevealed && !revealedData && (
               <Dialog open={revealOpen} onOpenChange={setRevealOpen}>
                 <DialogTrigger asChild>
                   <Button className="bg-slate-950 text-white hover:bg-slate-800">
@@ -312,7 +316,13 @@ export default function CandidateDetail() {
           <SectionCard
             title={canShowIdentity ? 'Candidate experience' : 'Anonymized experience'}
             description="Parsed summary from the candidate profile."
-            action={canShowIdentity && <Button onClick={handleDownloadResume} variant="outline" size="sm"><Download className="h-4 w-4" /> Original resume</Button>}
+            action={canShowIdentity && (submission.hasResumeFile ? (
+              <Button onClick={handleDownloadResume} variant="outline" size="sm"><Download className="h-4 w-4" /> Original resume</Button>
+            ) : submission.resumeUrl ? (
+              <Button asChild variant="outline" size="sm">
+                <a href={submission.resumeUrl} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink className="h-4 w-4" /> Resume link</a>
+              </Button>
+            ) : null)}
           >
             {loadingProfile ? <Skeleton className="h-32 w-full" /> : (
               <div className="space-y-6 text-sm leading-7 text-slate-700">

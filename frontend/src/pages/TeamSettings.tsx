@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, Plus, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
+import { Check, Copy, Mail, Plus, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuthStore } from '../store/authStore';
 import { Button } from '../components/ui/button';
@@ -26,6 +26,8 @@ export default function TeamSettings() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteFullName, setInviteFullName] = useState('');
   const [inviteRole, setInviteRole] = useState<'RECRUITER' | 'ADMIN'>('RECRUITER');
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const { data: teamMembers, isLoading } = useQuery<TeamMember[]>({
     queryKey: ['team'],
@@ -37,9 +39,12 @@ export default function TeamSettings() {
       email: inviteEmail,
       fullName: inviteFullName,
       role: inviteRole
-    }),
-    onSuccess: () => {
+    }).then((res) => res.data as { invitationToken: string }),
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['team'] });
+      // No transactional email yet: the admin shares this single-use link with the invitee.
+      setInviteLink(`${window.location.origin}/accept-invite?token=${encodeURIComponent(data.invitationToken)}`);
+      setCopied(false);
       setInviteOpen(false);
       setInviteEmail('');
       setInviteFullName('');
@@ -157,8 +162,38 @@ export default function TeamSettings() {
           <DialogFooter className="gap-2">
             <Button variant="ghost" onClick={() => setInviteOpen(false)}>Cancel</Button>
             <Button onClick={() => inviteMutation.mutate()} disabled={!inviteEmail || inviteMutation.isPending} className="bg-slate-950 text-white hover:bg-slate-800">
-              {inviteMutation.isPending ? 'Sending...' : 'Send invitation'}
+              {inviteMutation.isPending ? 'Creating...' : 'Create invitation'}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!inviteLink} onOpenChange={(open) => !open && setInviteLink(null)}>
+        <DialogContent className="sm:max-w-[520px]">
+          <DialogHeader>
+            <DialogTitle>Invitation created</DialogTitle>
+            <DialogDescription>
+              Share this single-use link with your teammate. It expires in 7 days.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-2 py-2">
+            <Input readOnly value={inviteLink ?? ''} className="h-10 font-mono text-xs" onFocus={(e) => e.target.select()} />
+            <Button
+              variant="outline"
+              className="h-10"
+              onClick={async () => {
+                if (inviteLink) {
+                  await navigator.clipboard.writeText(inviteLink);
+                  setCopied(true);
+                }
+              }}
+            >
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copied ? 'Copied' : 'Copy'}
+            </Button>
+          </div>
+          <DialogFooter>
+            <Button onClick={() => setInviteLink(null)} className="bg-slate-950 text-white hover:bg-slate-800">Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -19,6 +19,7 @@ import { Button } from '../ui/button';
 import { useAuthStore } from '../../store/authStore';
 import { cn } from '../../lib/utils';
 import { initialsFrom } from '../../lib/display';
+import { hasAdminPrivileges } from '../../lib/roles';
 
 export default function AppLayout() {
   const { accessToken, user, clearAuth } = useAuthStore();
@@ -31,7 +32,7 @@ export default function AppLayout() {
     return <Navigate to="/login" replace />;
   }
 
-  const isOwnerOrAdmin = user?.role === 'OWNER' || user?.role === 'ADMIN';
+  const isOwnerOrAdmin = hasAdminPrivileges(user?.role);
   const companyName = user?.companyName || user?.email?.split('@')[1]?.split('.')[0]?.toUpperCase() || 'Workspace';
   const userInitials = initialsFrom(user?.fullName || user?.email, 'U');
 

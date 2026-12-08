@@ -28,6 +28,8 @@ import Settings from './pages/Settings';
 import ProfileSettings from './pages/settings/ProfileSettings';
 import CompanySettings from './pages/settings/CompanySettings';
 import Candidates from './pages/Candidates';
+import { hasAdminPrivileges } from './lib/roles';
+import AcceptInvite from './pages/AcceptInvite';
 
 function LegacyCampaignRedirect() {
   const { id } = useParams();
@@ -36,7 +38,7 @@ function LegacyCampaignRedirect() {
 
 const AdminRoute = ({ children }: { children: React.ReactNode }) => {
   const { user } = useAuthStore();
-  const isAuthorized = user?.role === 'ADMIN' || user?.role === 'OWNER';
+  const isAuthorized = hasAdminPrivileges(user?.role);
   return isAuthorized ? <>{children}</> : <Navigate to="/dashboard" replace />;
 };
 
@@ -54,6 +56,7 @@ function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/accept-invite" element={<AcceptInvite />} />
           <Route path="/apply/:slug" element={<PublicApplication />} />
           <Route path="/campaigns" element={<LegacyCampaignRedirect />} />
           <Route path="/campaigns/:id" element={<LegacyCampaignRedirect />} />
