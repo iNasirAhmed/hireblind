@@ -1,0 +1,47 @@
+# Demo overlay: serve the frontend and publish the site through a Cloudflare Tunnel.
+#
+#   # build the frontend once (see deploy/demo/README.md), then:
+#   docker compose -f docker-compose.yml -f deploy/demo/docker-compose.demo.yml up -d
+#   # public site on your own domain (needs CLOUDFLARE_TUNNEL_TOKEN in .env):
+#   docker compose -f docker-compose.yml -f deploy/demo/docker-compose.demo.yml --profile tunnel up -d
+#   # or an instant temporary https://<random>.trycloudflare.com URL:
+#   docker compose -f docker-compose.yml -f deploy/demo/docker-compose.demo.yml --profile quick up -d
+
+services:
+  api-gateway:
+    # Reachable only from this machine; the public path is nginx -> gateway.
+    ports: !override
+      - "127.0.0.1:8080:8080"
+
+  web:
+    image: nginx:1.27-alpine
+    container_name: hireblind-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8088:80"
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./deploy/demo/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: hireblind-tunnel
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+
+  quick-tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: hireblind-quick-tunnel
+    profiles: ["quick"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://web:80
+    depends_on:
+      - web
