@@ -95,8 +95,11 @@ export default function Register() {
         navigate('/dashboard');
       } else {
         await api.post('/auth/register', { companyName, fullName, email, password });
-        setSuccess('Registration successful. Please check your email to verify your account.');
-        setTimeout(() => navigate('/login'), 4000);
+        // No verification email is sent yet, so the new owner is signed in straight away.
+        const res = await api.post('/auth/login', { email, password });
+        const { accessToken, refreshToken, user } = res.data;
+        setAuth(accessToken, refreshToken, user);
+        navigate('/dashboard');
       }
     } catch (err: unknown) {
       setError(getAuthErrorMessage(err, 'Registration failed. Please try again.'));

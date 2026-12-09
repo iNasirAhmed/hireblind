@@ -87,13 +87,25 @@ class LlmResponseValidatorTest {
     @Test
     void testNonAlphanumericTagsCleaned() {
         LlmResponse response = createValidResponse();
-        response.setTags(new ArrayList<>(Arrays.asList("Java#", "Spring@Boot!", "ValidTag_123")));
+        response.setTags(new ArrayList<>(Arrays.asList(
+                "<script>alert(1)</script>", "Spring@Boot!", "{{system}}", "ValidTag_123")));
 
         LlmResponseValidator.ValidationResult result = validator.validate(response, requiredSkills);
 
         assertTrue(result.suspicious());
         assertTrue(result.anomalies().contains("SUSPICIOUS_TAGS_FORMAT"));
-        assertEquals(1, response.getTags().size()); // Only "ValidTag_123" matches "ValidTag_123" tag pattern
+        assertEquals(List.of("ValidTag_123"), response.getTags());
+    }
+
+    @Test
+    void testRealisticSkillNamesAreNotSuspicious() {
+        LlmResponse response = createValidResponse();
+        response.setTags(new ArrayList<>(Arrays.asList("Node.js", "CI/CD", "C++", "C#", "Spring Boot (7 yrs)", "R&D")));
+
+        LlmResponseValidator.ValidationResult result = validator.validate(response, requiredSkills);
+
+        assertFalse(result.anomalies().contains("SUSPICIOUS_TAGS_FORMAT"));
+        assertEquals(6, response.getTags().size());
     }
 
     @Test

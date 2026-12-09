@@ -30,6 +30,20 @@ $COMPOSE --profile quick up -d
 docker logs hireblind-quick-tunnel 2>&1 | grep trycloudflare.com
 ```
 
+## Demo data without an inbox
+
+Scoring normally starts when a resume arrives by email. For a demo, `seed-resumes.sh` queues
+resume files for the same pipeline (sanitising, job matching, LLM scoring, validation):
+
+```bash
+deploy/demo/seed-resumes.sh generate                       # fictional sample PDFs in demo-resumes/
+deploy/demo/seed-resumes.sh seed demo-resumes <tenant-id>  # queue every .pdf/.docx/.txt
+```
+
+Needs `LLM_API_KEY` in `.env` and an ACTIVE job in that tenant; otherwise resumes are stored as
+unassigned and are not scored. One sample contains a hidden prompt-injection line to show the
+"suspicious submission" flag.
+
 ## Notes
 
 * The gateway and nginx are bound to `127.0.0.1`; the tunnel is the only public path.
