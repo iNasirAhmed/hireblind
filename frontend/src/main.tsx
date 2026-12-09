@@ -5,8 +5,7 @@ import './index.css'
 
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
-// Google sign-in buttons fail gracefully when this is unset; see frontend/.env.example.
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
+import { GOOGLE_CLIENT_ID } from './lib/google';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

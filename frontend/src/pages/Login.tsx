@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useGoogleLogin } from '@react-oauth/google';
 import { ArrowLeft, EyeOff, LockKeyhole, Shield } from 'lucide-react';
 import { api } from '../lib/api';
+import { GOOGLE_SIGN_IN_ENABLED } from '../lib/google';
 import { useAuthStore } from '../store/authStore';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -159,15 +160,19 @@ export default function Login() {
             </Button>
           </form>
 
-          <div className="my-6 flex items-center gap-3">
-            <span className="h-px flex-1 bg-slate-200" />
-            <span className="text-xs font-medium uppercase tracking-[0.14em] text-slate-400">or</span>
-            <span className="h-px flex-1 bg-slate-200" />
-          </div>
+          {GOOGLE_SIGN_IN_ENABLED && (
+            <>
+              <div className="my-6 flex items-center gap-3">
+                <span className="h-px flex-1 bg-slate-200" />
+                <span className="text-xs font-medium uppercase tracking-[0.14em] text-slate-400">or</span>
+                <span className="h-px flex-1 bg-slate-200" />
+              </div>
 
-          <Button type="button" variant="outline" className="h-11 w-full gap-2" onClick={() => loginGoogle()} disabled={loading}>
-            <GoogleIcon /> Continue with Google
-          </Button>
+              <Button type="button" variant="outline" className="h-11 w-full gap-2" onClick={() => loginGoogle()} disabled={loading}>
+                <GoogleIcon /> Continue with Google
+              </Button>
+            </>
+          )}
 
           <p className="mt-8 text-center text-sm text-slate-500">
             New to HireBlind? <Link to="/register" className="font-semibold text-slate-950 hover:underline">Create a workspace</Link>
