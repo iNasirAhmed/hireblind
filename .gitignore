@@ -18,3 +18,6 @@ node_modules/
 
 # Local agent notes
 AGENTS.md
+
+# Local demo data
+demo-resumes/
