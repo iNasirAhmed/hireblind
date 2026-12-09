@@ -11,25 +11,31 @@ set -euo pipefail
 
 BASE="${1:-http://localhost:8080}/api"
 RUN_ID="$(date +%s)$RANDOM"
-PASSWORD="E2e-$(openssl rand -hex 8 2>/dev/null || echo "$RUN_ID")"
+PASSWORD="E2e-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
 PASS_COUNT=0
 
 fail() { echo "✗ $*" >&2; exit 1; }
 pass() { PASS_COUNT=$((PASS_COUNT + 1)); echo "✓ $*"; }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
-# request METHOD PATH [TOKEN] [BODY] -> prints body, sets $STATUS
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+# request METHOD PATH [TOKEN] [BODY] -> prints the response body.
+# The HTTP status is kept in a file because callers often capture the body with $(...),
+# which runs this function in a subshell where a variable would be lost.
 request() {
-  local method=$1 path=$2 token=${3:-} body=${4:-} out
-  local args=(-s -o /tmp/hb_e2e_body -w '%{http_code}' -X "$method" "$BASE$path" -H 'Content-Type: application/json')
+  local method=$1 path=$2 token=${3:-} body=${4:-}
+  local args=(-s -o "$WORK_DIR/body" -w '%{http_code}' -X "$method" "$BASE$path" -H 'Content-Type: application/json')
   [[ -n "$token" ]] && args+=(-H "Authorization: Bearer $token")
   [[ -n "$body" ]] && args+=(-d "$body")
-  STATUS=$(curl "${args[@]}")
-  out=$(cat /tmp/hb_e2e_body)
-  echo "$out"
+  curl "${args[@]}" > "$WORK_DIR/status"
+  cat "$WORK_DIR/body"
 }
 
-expect_status() { [[ "$STATUS" == "$1" ]] || fail "$2 (expected HTTP $1, got $STATUS)"; }
+status() { cat "$WORK_DIR/status"; }
+
+expect_status() { [[ "$(status)" == "$1" ]] || fail "$2 (expected HTTP $1, got $(status))"; }
 
 register_and_login() {
   local company=$1 email=$2
@@ -114,10 +120,9 @@ pass "Only the owning tenant's OWNER/ADMIN can reveal identities"
 request GET "/audit/events?entityId=$SUBMISSION_ID" "$OWNER_A" | grep -q IDENTITY_REVEALED || fail "reveal was not audited"
 [[ "$(request GET /audit/events "$OWNER_B" | json 'len(d)')" == "0" ]] || fail "other tenant can read the audit log"
 request POST /audit/events "$OWNER_A" '{"actorType":"USER","actorId":"x","actionType":"FORGED","entityType":"X","entityId":"x"}' >/dev/null
-[[ "$STATUS" == "403" || "$STATUS" == "404" ]] || fail "users must not write audit events (got $STATUS)"
+[[ "$(status)" == "403" || "$(status)" == "404" ]] || fail "users must not write audit events (got $(status))"
 request GET /audit/events "$RECRUITER" >/dev/null
 expect_status 403 "recruiters must not read the audit log"
 pass "Reveal audited; audit log is tenant-scoped and write-protected"
 
-rm -f /tmp/hb_e2e_body
 echo "All $PASS_COUNT checks passed."
