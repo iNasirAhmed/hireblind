@@ -69,7 +69,7 @@ services:
       AUDIT_SERVICE_URL: http://audit-service:8084
       CAMPAIGN_SERVICE_URL: http://campaign-service:8082
       LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-gemini-2.0-flash}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-gemini-3.1-flash-lite}
       INGESTION_TENANT_ID: ${INGESTION_TENANT_ID:-}
       IMAP_ENABLED: ${IMAP_ENABLED:-false}
       IMAP_HOST: ${IMAP_HOST:-}

@@ -32,7 +32,9 @@ public class LlmResponseValidator {
                 response.setMatchScore(clamped);
             }
 
-            Pattern validTagPattern = Pattern.compile("^[a-zA-Z0-9_\\-\\s]+$");
+            // Letters, digits and the punctuation found in real skill names ("Node.js", "CI/CD",
+            // "C++", "C#"). Markup, braces, quotes and other code-like characters are rejected.
+            Pattern validTagPattern = Pattern.compile("^[\\p{L}\\p{N}_\\-\\s./+#&(),']{1,60}$");
 
             // Rule 2 & 3: Validate tags list (Gemini's profile tags)
             if (response.getTags() != null) {
