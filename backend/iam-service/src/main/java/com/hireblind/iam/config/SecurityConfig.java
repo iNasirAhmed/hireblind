@@ -1,6 +1,7 @@
 package com.hireblind.iam.config;
 
 import com.hireblind.iam.security.JwtAuthFilter;
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -48,6 +49,9 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeHttpRequests(auth -> auth
+                        // Error responses are rendered by an internal ERROR dispatch, where the JWT filter
+                        // does not run again; without this a 403 would be reported as 401.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/auth/login", "/auth/refresh", "/auth/register",
                                 "/auth/google", "/auth/accept-invite", "/auth/verify").permitAll()

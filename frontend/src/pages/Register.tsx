@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useGoogleLogin } from '@react-oauth/google';
 import { ArrowLeft, Building2, CheckCircle2, Shield } from 'lucide-react';
 import { api } from '../lib/api';
+import { GOOGLE_SIGN_IN_ENABLED } from '../lib/google';
 import { useAuthStore } from '../store/authStore';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -176,7 +177,7 @@ export default function Register() {
             </Button>
           </form>
 
-          {!isFromGoogle && (
+          {GOOGLE_SIGN_IN_ENABLED && !isFromGoogle && (
             <>
               <div className="my-6 flex items-center gap-3">
                 <span className="h-px flex-1 bg-slate-200" />

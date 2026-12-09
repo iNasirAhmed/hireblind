@@ -10,8 +10,9 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests \
     && cp target/*.jar app.jar
 
 # ── Runtime ──────────────────────────────────────────────────────────────
-FROM eclipse-temurin:17-jre-alpine
-RUN addgroup -S app && adduser -S app -G app
+# Ubuntu-based image: published for both amd64 and arm64 (Apple Silicon, AWS Graviton).
+FROM eclipse-temurin:17-jre-jammy
+RUN groupadd --system app && useradd --system --gid app --no-create-home app
 WORKDIR /app
 RUN mkdir -p /app/resumes && chown app:app /app/resumes
 COPY --from=build --chown=app:app /build/app.jar app.jar
