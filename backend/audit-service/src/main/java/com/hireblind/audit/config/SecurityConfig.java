@@ -1,6 +1,7 @@
 package com.hireblind.audit.config;
 
 import com.hireblind.audit.security.JwtAuthFilter;
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -35,6 +36,9 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeHttpRequests(auth -> auth
+                        // Error responses are rendered by an internal ERROR dispatch, where the JWT filter
+                        // does not run again; without this a 403 would be reported as 401.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         // Writes come only from other services; never routed by the gateway.
                         .requestMatchers(HttpMethod.POST, "/internal/audit/events").hasAuthority(JwtAuthFilter.ROLE_INTERNAL)

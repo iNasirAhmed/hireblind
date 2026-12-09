@@ -2,6 +2,7 @@ package com.hireblind.gateway.filter;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -41,6 +42,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     private final Clock clock;
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
 
+    @Autowired
     public RateLimitFilter(@Value("${hireblind.rate-limit.public-requests-per-minute:20}") int limitPerMinute,
                            @Value("${hireblind.rate-limit.trusted-proxies:1}") int trustedProxies,
                            GatewayErrorWriter errorWriter) {
