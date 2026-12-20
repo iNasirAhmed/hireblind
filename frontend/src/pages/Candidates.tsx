@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Search, ShieldAlert, Users } from 'lucide-react';
+import { useMemo } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Download, Search, ShieldAlert, Users } from 'lucide-react';
 import { useCampaigns, useSubmissions } from '@/lib/queries';
 import { STAGES, candidateAlias, candidateRoute, formatDate, jobRoute, stageKey, type StageKey } from '@/lib/display';
 import { getErrorMessage } from '@/lib/errors';
+import { downloadCsv } from '@/lib/csv';
+import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
 import { Card, EmptyState, ErrorState, LoadingRows, PageHeader } from '@/components/ui/page';
@@ -16,10 +18,26 @@ export default function Candidates() {
   const submissions = useSubmissions();
   const campaigns = useCampaigns();
 
-  const [search, setSearch] = useState('');
-  const [job, setJob] = useState('');
-  const [stage, setStage] = useState<'' | StageKey>('');
-  const [sort, setSort] = useState<'recent' | 'score'>('recent');
+  // Filters live in the address, so a filtered view can be bookmarked or sent to a colleague.
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const job = params.get('job') ?? '';
+  const stage = (params.get('stage') ?? '') in STAGES ? (params.get('stage') as StageKey) : '';
+  const sort: 'recent' | 'score' = params.get('sort') === 'score' ? 'score' : 'recent';
+  const setParam = (name: string, value: string) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set(name, value);
+        else next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
+  const setSearch = (value: string) => setParam('q', value);
+  const setJob = (value: string) => setParam('job', value);
+  const setStage = (value: string) => setParam('stage', value);
+  const setSort = (value: string) => setParam('sort', value === 'score' ? 'score' : '');
 
   const candidates = useMemo(() => submissions.data ?? [], [submissions.data]);
   const jobs = campaigns.data ?? [];
@@ -35,11 +53,27 @@ export default function Candidates() {
     return sort === 'score' ? [...filtered].sort((a, b) => (b.matchScore ?? -1) - (a.matchScore ?? -1)) : filtered;
   }, [candidates, search, job, stage, sort]);
 
+  // The export holds what the list shows and nothing more: no names or contact details.
+  const exportCsv = () =>
+    downloadCsv(
+      `hireblind-candidates-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Reference', 'Job', 'Match score', 'Stage', 'Received', 'Flagged for review'],
+      visible.map((c) => [
+        candidateAlias(c),
+        jobTitle(c.campaignId) ?? 'Not matched to a job',
+        c.matchScore != null ? Math.round(c.matchScore) : '',
+        STAGES[stageKey(c)].label,
+        c.receivedAt?.slice(0, 10),
+        c.flaggedSuspicious ? 'Yes' : 'No',
+      ]),
+    );
+
   return (
     <>
       <PageHeader
         title="Candidates"
         description="Everyone who has applied, across all jobs. Identities are hidden; each candidate is shown under a reference code."
+        actions={visible.length > 0 && <Button onClick={exportCsv} title="Download the candidates shown below, without names or contact details"><Download /> Export CSV</Button>}
       />
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_220px_180px_180px]">
@@ -52,11 +86,11 @@ export default function Candidates() {
           {jobs.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
           <option value={UNMATCHED}>Not matched to a job</option>
         </Select>
-        <Select value={stage} onChange={(e) => setStage(e.target.value as '' | StageKey)} aria-label="Filter by stage">
+        <Select value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Filter by stage">
           <option value="">All stages</option>
           {(Object.keys(STAGES) as StageKey[]).map((key) => <option key={key} value={key}>{STAGES[key].label}</option>)}
         </Select>
-        <Select value={sort} onChange={(e) => setSort(e.target.value as 'recent' | 'score')} aria-label="Sort candidates">
+        <Select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort candidates">
           <option value="recent">Newest first</option>
           <option value="score">Highest match first</option>
         </Select>

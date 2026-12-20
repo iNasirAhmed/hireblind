@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { DropdownMenu } from 'radix-ui';
-import { Briefcase, ChevronsUpDown, History, House, LogOut, Menu, Plus, SlidersHorizontal, UserRound, UsersRound, X } from 'lucide-react';
+import { Briefcase, ChevronsUpDown, History, House, LogOut, Menu, Plus, Search, SlidersHorizontal, UserRound, UsersRound, X } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { hasAdminPrivileges } from '@/lib/roles';
 import { useCampaigns, useSubmissionStats } from '@/lib/queries';
@@ -11,6 +11,8 @@ import { cn } from '@/lib/utils';
 import { Avatar } from '@/components/ui/candidate';
 import { BrandMark } from '@/components/ui/brand';
 import { ThemeSwitch } from '@/components/ui/theme';
+import { Kbd } from '@/components/ui/kbd';
+import { CommandPalette } from './CommandPalette';
 
 interface NavItem {
   label: string;
@@ -28,6 +30,7 @@ export default function AppLayout() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const campaigns = useCampaigns();
   const stats = useSubmissionStats();
   const { pathname } = useLocation();
@@ -74,6 +77,16 @@ export default function AppLayout() {
         <BrandMark />
         <span className="truncate text-md font-semibold tracking-tight" title={user?.companyName}>{user?.companyName || 'HireBlind'}</span>
       </Link>
+
+      <button
+        type="button"
+        onClick={() => { setDrawerOpen(false); setPaletteOpen(true); }}
+        className="mb-2 flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+      >
+        <Search className="size-4 shrink-0" aria-hidden />
+        <span className="flex-1 text-left">Search</span>
+        <span className="hidden items-center gap-0.5 md:flex" aria-hidden><Kbd>⌘</Kbd><Kbd>K</Kbd></span>
+      </button>
 
       {isAdmin && (
         <Link
@@ -149,6 +162,8 @@ export default function AppLayout() {
 
   return (
     <div className="relative flex h-screen overflow-hidden bg-card">
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} isAdmin={isAdmin} onSignOut={signOut} />
+
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm">
         Skip to content
       </a>

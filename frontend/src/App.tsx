@@ -19,6 +19,7 @@ const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Campaigns = lazy(() => import('@/pages/Campaigns'));
 const CreateCampaign = lazy(() => import('@/pages/CreateCampaign'));
 const CampaignDetail = lazy(() => import('@/pages/CampaignDetail'));
+const CompareCandidates = lazy(() => import('@/pages/CompareCandidates'));
 const Candidates = lazy(() => import('@/pages/Candidates'));
 const CandidateDetail = lazy(() => import('@/pages/CandidateDetail'));
 const TeamSettings = lazy(() => import('@/pages/TeamSettings'));
@@ -76,6 +77,8 @@ export default function App() {
                 <Route path="/jobs" element={<Campaigns />} />
                 <Route path="/jobs/new" element={<AdminOnly><CreateCampaign /></AdminOnly>} />
                 <Route path="/jobs/:id" element={<CampaignDetail />} />
+                <Route path="/jobs/:id/edit" element={<AdminOnly><CreateCampaign /></AdminOnly>} />
+                <Route path="/jobs/:id/compare" element={<CompareCandidates />} />
                 <Route path="/candidates" element={<Candidates />} />
                 <Route path="/candidates/:id" element={<CandidateDetail />} />
                 <Route path="/team" element={<AdminOnly><TeamSettings /></AdminOnly>} />
