@@ -1,93 +1,94 @@
-import React from 'react';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, ShieldCheck } from 'lucide-react';
-import { api } from '../lib/api';
-import { Badge } from '../components/ui/badge';
-import { EmptyState, PageHeader, SectionCard } from '../components/ui/page';
-import { formatDateTime } from '../lib/display';
-import { formatActorName } from '../lib/utils';
+import { ScrollText } from 'lucide-react';
+import { api } from '@/lib/api';
+import { actorLabel, auditAction, auditEntity, candidateRoute, formatDateTime, jobRoute } from '@/lib/display';
+import { getErrorMessage } from '@/lib/errors';
+import type { AuditEvent } from '@/lib/types';
+import { Badge } from '@/components/ui/badge';
+import { Select } from '@/components/ui/input';
+import { Card, EmptyState, ErrorState, LoadingRows, PageHeader } from '@/components/ui/page';
+import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
 
-interface AuditEvent {
-  id: string;
-  timestamp?: string;
-  createdAt?: string;
-  actionType?: string;
-  eventType?: string;
-  actorEmail?: string;
-  actorId?: string;
-  actorType?: string;
-  entityType?: string;
-  entityId?: string;
+/** Actions that expose personal data are highlighted. */
+const SENSITIVE = new Set(['IDENTITY_REVEALED', 'RESUME_DOWNLOADED']);
+const LIMIT = 500;
+
+function entityLink(event: AuditEvent) {
+  if (event.entityType === 'SUBMISSION') return candidateRoute(event.entityId);
+  if (event.entityType === 'CAMPAIGN') return jobRoute(event.entityId);
+  return null;
 }
 
 export default function AuditLog() {
-  const { data: events, isLoading } = useQuery({
-    queryKey: ['auditEvents'],
-    queryFn: () => api.get('/audit/events').then((res) => res.data),
+  const [action, setAction] = useState('');
+
+  const events = useQuery<AuditEvent[]>({
+    queryKey: ['audit-events'],
+    queryFn: () => api.get('/audit/events', { params: { limit: LIMIT } }).then((res) => res.data),
   });
 
+  const all = useMemo(() => events.data ?? [], [events.data]);
+  const actions = useMemo(() => [...new Set(all.map((event) => event.actionType))].sort(), [all]);
+  const visible = action ? all.filter((event) => event.actionType === action) : all;
+
   return (
-    <div className="space-y-8">
+    <>
       <PageHeader
-        eyebrow="Compliance"
         title="Audit log"
-        description="Append-only record of sensitive actions and system events across the platform."
+        description="A permanent record of sensitive actions in your workspace. Entries cannot be edited or deleted."
+        actions={
+          <Select value={action} onChange={(e) => setAction(e.target.value)} aria-label="Filter by action" className="w-56">
+            <option value="">All actions</option>
+            {actions.map((item) => <option key={item} value={item}>{auditAction(item)}</option>)}
+          </Select>
+        }
       />
 
-      <SectionCard
-        title="Recent events"
-        description="Records are displayed for review and cannot be edited from the frontend."
-        action={<Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700"><Activity className="h-3 w-3" /> Live</Badge>}
-        contentClassName="p-0"
-      >
-        {isLoading ? (
-          <div className="p-8 text-sm text-slate-500">Loading audit events...</div>
-        ) : events?.length === 0 ? (
-          <EmptyState
-            icon={<ShieldCheck className="h-5 w-5" />}
-            title="No events recorded"
-            description="Compliance events will appear here when logins, campaign changes, or reveal actions are recorded."
-          />
+      <Card>
+        {events.isLoading ? (
+          <LoadingRows />
+        ) : events.isError ? (
+          <ErrorState message={getErrorMessage(events.error)} onRetry={() => events.refetch()} />
+        ) : all.length === 0 ? (
+          <EmptyState icon={<ScrollText />} title="Nothing recorded yet" description="Applications received, shortlist decisions, identity reveals and resume downloads appear here." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                <tr>
-                  <th className="px-5 py-3">Time</th>
-                  <th className="px-5 py-3">Action</th>
-                  <th className="px-5 py-3">Actor</th>
-                  <th className="px-5 py-3">Entity</th>
-                  <th className="px-5 py-3 text-right">Event ID</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {events?.map((event: AuditEvent) => {
-                  const action = event.actionType || event.eventType || 'EVENT';
+          <>
+            <Table>
+              <THead>
+                <tr><Th>When</Th><Th>Action</Th><Th>By</Th><Th>On</Th><Th>Reference</Th></tr>
+              </THead>
+              <TBody>
+                {visible.map((event) => {
+                  const link = entityLink(event);
                   return (
-                    <tr key={event.id} className="hover:bg-slate-50">
-                      <td className="px-5 py-4 whitespace-nowrap text-slate-600">{formatDateTime(event.timestamp || event.createdAt)}</td>
-                      <td className="px-5 py-4">
-                        <Badge variant="outline" className={action.includes('REVEAL') ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-slate-200 bg-slate-50 text-slate-700'}>
-                          {action.replace(/_/g, ' ')}
-                        </Badge>
-                      </td>
-                      <td className="px-5 py-4">
-                        <div className="font-medium text-slate-950">{formatActorName(event.actorEmail || event.actorId)}</div>
-                        <div className="text-xs text-slate-500">{event.actorType || 'User'}</div>
-                      </td>
-                      <td className="px-5 py-4">
-                        <div className="text-slate-700">{event.entityType || 'Entity'}</div>
-                        <div className="max-w-[180px] truncate text-xs text-slate-500" title={event.entityId}>{event.entityId}</div>
-                      </td>
-                      <td className="px-5 py-4 text-right text-xs text-slate-400">{String(event.id).slice(0, 8)}...</td>
-                    </tr>
+                    <Tr key={event.id}>
+                      <Td className="whitespace-nowrap text-muted-foreground">{formatDateTime(event.timestamp)}</Td>
+                      <Td><Badge tone={SENSITIVE.has(event.actionType) ? 'warning' : 'neutral'}>{auditAction(event.actionType)}</Badge></Td>
+                      <Td>{actorLabel(event.actorType, event.actorId)}</Td>
+                      <Td>
+                        {link ? (
+                          <Link to={link} className="hover:underline">{auditEntity(event.entityType)}</Link>
+                        ) : (
+                          auditEntity(event.entityType)
+                        )}
+                        <span className="ml-1.5 font-mono text-xs text-muted-foreground" title={event.entityId}>{event.entityId.slice(0, 8)}</span>
+                      </Td>
+                      <Td className="font-mono text-xs text-muted-foreground" title={event.correlationId ?? undefined}>
+                        {event.correlationId ? event.correlationId.slice(0, 8) : '—'}
+                      </Td>
+                    </Tr>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+            <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+              Showing {visible.length} of {all.length}{all.length >= LIMIT ? ` most recent (limit ${LIMIT})` : ''}
+            </p>
+          </>
         )}
-      </SectionCard>
-    </div>
+      </Card>
+    </>
   );
 }

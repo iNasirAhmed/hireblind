@@ -1,94 +1,64 @@
-import React, { useState } from 'react';
-import axios from 'axios';
-import { Camera, Loader2, Lock } from 'lucide-react';
-import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
-import { Label } from '../../components/ui/label';
-import { SectionCard } from '../../components/ui/page';
-import { useAuthStore } from '../../store/authStore';
+import { useState, type FormEvent } from 'react';
+import { api } from '@/lib/api';
+import { useAuthStore } from '@/store/authStore';
+import { useAction } from '@/lib/useAction';
+import { sentenceCase } from '@/lib/display';
+import { Button } from '@/components/ui/button';
+import { Field, Input } from '@/components/ui/input';
+import { Card, CardBody, CardHeader } from '@/components/ui/page';
 
 export default function ProfileSettings() {
-  const { user, setAuth, accessToken, refreshToken } = useAuthStore();
-  const [fullName, setFullName] = useState(user?.fullName || '');
-  const [isSaving, setIsSaving] = useState(false);
-  const [message, setMessage] = useState('');
+  const { user, updateUser } = useAuthStore();
+  const [fullName, setFullName] = useState(user?.fullName ?? '');
+  const [error, setError] = useState('');
 
-  const handleSaveProfile = async () => {
-    setIsSaving(true);
-    setMessage('');
-    try {
-      const response = await axios.put('/api/iam/users/me',
-        { fullName },
-        { headers: { Authorization: `Bearer ${accessToken}` } }
-      );
-      if (user && accessToken && refreshToken) {
-        setAuth(accessToken, refreshToken, { ...user, fullName: response.data.fullName });
-      }
-      setMessage('Profile updated.');
-    } catch (error) {
-      setMessage('Profile update failed.');
-      console.error(error);
-    } finally {
-      setIsSaving(false);
+  const save = useAction<void, { fullName: string }>({
+    run: () => api.put('/users/me', { fullName: fullName.trim() }).then((res) => res.data),
+    success: 'Profile updated.',
+    failure: 'Your profile could not be updated.',
+    onDone: (saved) => updateUser({ fullName: saved.fullName }),
+  });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!fullName.trim()) {
+      setError('Enter your name.');
+      return;
     }
+    save.mutate();
   };
 
+  const unchanged = fullName.trim() === (user?.fullName ?? '');
+
   return (
-    <div className="space-y-6">
-      <SectionCard title="Profile" description="Keep your recruiter profile current.">
-        <div className="space-y-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-            <div className="group relative flex h-20 w-20 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-2xl font-semibold text-slate-600">
-              {(user?.fullName?.charAt(0) || user?.email?.charAt(0) || 'U').toUpperCase()}
-              <div className="absolute inset-0 flex items-center justify-center rounded-full bg-slate-950/45 opacity-0 transition-opacity group-hover:opacity-100">
-                <Camera className="h-5 w-5 text-white" />
-              </div>
-            </div>
-            <div>
-              <Button variant="outline" size="sm">Change photo</Button>
-              <p className="mt-2 text-xs text-slate-500">Profile photos are optional and not shown in candidate review.</p>
-            </div>
+    <Card>
+      <CardHeader title="Your profile" description="How you appear to your team in notes and the audit log." />
+      <CardBody>
+        <form onSubmit={submit} noValidate className="space-y-4">
+          <Field label="Full name" htmlFor="fullName" required error={error}>
+            <Input
+              id="fullName"
+              value={fullName}
+              maxLength={255}
+              autoComplete="name"
+              aria-invalid={!!error}
+              onChange={(e) => {
+                setFullName(e.target.value);
+                setError('');
+              }}
+            />
+          </Field>
+          <Field label="Email" htmlFor="email" hint="Used to sign in. It cannot be changed here.">
+            <Input id="email" value={user?.email ?? ''} disabled readOnly />
+          </Field>
+          <Field label="Role" htmlFor="role" hint="Assigned by a workspace owner or admin.">
+            <Input id="role" value={sentenceCase(user?.role)} disabled readOnly />
+          </Field>
+          <div className="flex justify-end border-t pt-4">
+            <Button type="submit" variant="primary" loading={save.isPending} disabled={unchanged}>Save changes</Button>
           </div>
-
-          <div className="grid max-w-xl gap-5">
-            <div className="grid gap-2">
-              <Label htmlFor="fullName">Full name</Label>
-              <Input id="fullName" value={fullName} onChange={(e) => setFullName(e.target.value)} className="h-10" />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="email" className="flex items-center gap-2">Email address <Lock className="h-3 w-3 text-slate-400" /></Label>
-              <Input id="email" value={user?.email || ''} disabled className="h-10 bg-slate-50 text-slate-500" />
-              <p className="text-xs text-slate-500">Contact an administrator to change your email.</p>
-            </div>
-          </div>
-
-          <div>
-            <Button onClick={handleSaveProfile} disabled={isSaving || fullName === user?.fullName} className="bg-slate-950 text-white hover:bg-slate-800">
-              {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
-              Save changes
-            </Button>
-            {message && <p className={`mt-3 text-sm ${message.includes('updated') ? 'text-emerald-700' : 'text-rose-700'}`}>{message}</p>}
-          </div>
-        </div>
-      </SectionCard>
-
-      <SectionCard title="Password" description="Password changes are handled securely by the IAM service.">
-        <div className="grid max-w-xl gap-4">
-          <div className="grid gap-2">
-            <Label htmlFor="currentPassword">Current password</Label>
-            <Input id="currentPassword" type="password" className="h-10" />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="newPassword">New password</Label>
-            <Input id="newPassword" type="password" className="h-10" />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="confirmPassword">Confirm new password</Label>
-            <Input id="confirmPassword" type="password" className="h-10" />
-          </div>
-          <Button className="w-fit" variant="outline">Update password</Button>
-        </div>
-      </SectionCard>
-    </div>
+        </form>
+      </CardBody>
+    </Card>
   );
 }

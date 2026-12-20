@@ -1,444 +1,425 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowLeft,
-  CheckCircle2,
-  Download,
-  ExternalLink,
-  Eye,
-  Lock,
-  Send,
-  Shield,
-  ShieldAlert,
-  XCircle,
-} from 'lucide-react';
-import { api } from '../lib/api';
-import { useAuthStore } from '../store/authStore';
-import { Button } from '../components/ui/button';
-import { Badge } from '../components/ui/badge';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
-import { Skeleton } from '../components/ui/skeleton';
-import { PageHeader, SectionCard, StatusBadge } from '../components/ui/page';
-import { cleanUrlLabel, formatDateTime, jobRoute, safeCandidateLabel, scoreClasses, statusClasses, titleCaseStatus } from '../lib/display';
-import { formatActorName } from '../lib/utils';
-import { hasAdminPrivileges } from '../lib/roles';
+import { useQuery } from '@tanstack/react-query';
+import { Check, Download, ExternalLink, Eye, Lock, Minus, ShieldAlert } from 'lucide-react';
+import { api } from '@/lib/api';
+import { useAuthStore } from '@/store/authStore';
+import { canDecide, hasAdminPrivileges } from '@/lib/roles';
+import { useCampaign } from '@/lib/queries';
+import { useAction } from '@/lib/useAction';
+import { STAGES, candidateAlias, formatDate, formatDateTime, hostLabel, jobRoute, processingStatus, sentenceCase, stageKey } from '@/lib/display';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import type { CandidateNote, CandidateProfile, CandidateScore, Submission } from '@/lib/types';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/input';
+import { Avatar, StageBadge } from '@/components/ui/candidate';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, PageHeader, Skeleton } from '@/components/ui/page';
+import { toast } from '@/components/ui/toast';
+import { RejectDialog } from '@/components/hiring/RejectDialog';
+import { cn } from '@/lib/utils';
 
-interface CandidateSubmission {
-  id: string;
-  campaignId?: string;
-  candidateLabel?: string;
-  candidateName?: string;
-  candidateEmail?: string;
-  processingStatus?: string;
-  pipelineStage?: string;
-  shortlistTier?: string;
-  matchScore?: number | null;
-  overallScore?: number | null;
-  currentProfileId?: string;
-  currentScoreId?: string;
-  extractedUrlsJson?: string;
-  flaggedSuspicious?: boolean;
-  flagReason?: string;
-  resumeUrl?: string | null;
-  hasResumeFile?: boolean;
-  yearsOfExperience?: number | null;
-  currentJobRole?: string;
-  currentCompany?: string;
-  phone?: string;
-}
-
-interface CandidateProfile {
-  experienceSummary?: string;
-  educationSummaryRedacted?: string;
-}
-
-interface CandidateScore {
-  scoreValue?: number | null;
-  summaryReason?: string;
-  matchedSkills?: string[];
-  missingSkills?: string[];
-  explainabilityTags?: string[];
-}
-
-interface CandidateNote {
-  id: string;
-  authorEmail?: string;
-  createdAt?: string;
-  content?: string;
-}
-
-interface ProfessionalProfileUrl {
+interface ProfileLink {
   platform: string;
   url: string;
 }
 
+function parseLinks(json?: string | null): ProfileLink[] {
+  if (!json) return [];
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is ProfileLink =>
+        typeof item === 'object' && item !== null && typeof (item as ProfileLink).platform === 'string' && typeof (item as ProfileLink).url === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
 export default function CandidateDetail() {
   const { id } = useParams();
-  const { user } = useAuthStore();
-  const queryClient = useQueryClient();
-  const [revealOpen, setRevealOpen] = useState(false);
-  const [revealedData, setRevealedData] = useState<{ candidateName: string; candidateEmail: string } | null>(null);
-  const [newNote, setNewNote] = useState('');
-  const [rejectOpen, setRejectOpen] = useState(false);
-  const [rejectReason, setRejectReason] = useState('');
+  const role = useAuthStore((state) => state.user?.role);
+  const isAdmin = hasAdminPrivileges(role);
+  const mayDecide = canDecide(role);
 
-  const { data: submission, isLoading: loadingSub } = useQuery<CandidateSubmission>({
+  const [revealOpen, setRevealOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [note, setNote] = useState('');
+
+  const submission = useQuery<Submission>({
     queryKey: ['submission', id],
     queryFn: () => api.get(`/submissions/${id}`).then((res) => res.data),
   });
+  const candidate = submission.data;
+  const job = useCampaign(candidate?.campaignId ?? undefined);
 
-  const { data: profile, isLoading: loadingProfile } = useQuery<CandidateProfile>({
-    queryKey: ['profile', id],
+  const profile = useQuery<CandidateProfile>({
+    queryKey: ['submission', id, 'profile'],
     queryFn: () => api.get(`/submissions/${id}/profile`).then((res) => res.data),
-    enabled: !!submission?.currentProfileId,
+    enabled: !!candidate?.currentProfileId,
   });
-
-  const { data: score, isLoading: loadingScore } = useQuery<CandidateScore>({
-    queryKey: ['score', id],
+  const score = useQuery<CandidateScore>({
+    queryKey: ['submission', id, 'score'],
     queryFn: () => api.get(`/submissions/${id}/score`).then((res) => res.data),
-    enabled: !!submission?.currentScoreId,
+    enabled: !!candidate?.currentScoreId,
   });
-
-  const { data: notes, isLoading: loadingNotes } = useQuery<CandidateNote[]>({
-    queryKey: ['notes', id],
+  const notes = useQuery<CandidateNote[]>({
+    queryKey: ['submission', id, 'notes'],
     queryFn: () => api.get(`/submissions/${id}/notes`).then((res) => res.data),
-    enabled: !!submission && submission.processingStatus === 'REVEALED',
+    enabled: !!candidate && mayDecide,
   });
 
-  const addNoteMutation = useMutation({
-    mutationFn: (content: string) => api.post(`/submissions/${id}/notes`, { content }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes', id] });
-      setNewNote('');
-    },
+  const refresh = [['submission', id], ['submissions']];
+  const reveal = useAction({
+    run: () => api.post(`/submissions/${id}/reveal`),
+    success: 'Identity revealed. This was recorded in the audit log.',
+    invalidate: refresh,
+    onDone: () => setRevealOpen(false),
+  });
+  const shortlist = useAction({
+    run: () => api.post(`/submissions/${id}/shortlist`, null, { params: { campaignId: candidate?.campaignId } }),
+    success: 'Candidate shortlisted.',
+    invalidate: refresh,
+  });
+  const moveToPrimary = useAction({
+    run: () => api.post(`/submissions/${id}/${isAdmin ? 'promote' : 'shortlist/approve-buffer'}`),
+    success: 'Candidate moved to the shortlist.',
+    invalidate: refresh,
+  });
+  const reject = useAction<string>({
+    run: (reason) => api.post(`/submissions/${id}/shortlist/reject`, { reason }),
+    success: 'Candidate rejected.',
+    invalidate: refresh,
+    onDone: () => setRejectOpen(false),
+  });
+  const addNote = useAction<string>({
+    run: (content) => api.post(`/submissions/${id}/notes`, { content }),
+    success: 'Note added.',
+    invalidate: [['submission', id, 'notes']],
+    onDone: () => setNote(''),
   });
 
-  const shortlistMutation = useMutation({
-    mutationFn: () => {
-      if (!submission?.campaignId) return Promise.reject(new Error('Campaign id missing'));
-      return api.post(`/submissions/${id}/shortlist?campaignId=${submission.campaignId}`);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['submission', id] }),
-  });
-
-  const rejectMutation = useMutation({
-    mutationFn: (reason: string) => api.post(`/submissions/${id}/shortlist/reject`, { reason }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['submission', id] });
-      setRejectOpen(false);
-      setRejectReason('');
-    },
-  });
-
-  const revealMutation = useMutation({
-    mutationFn: () => api.post(`/submissions/${id}/reveal`),
-    onSuccess: (res) => {
-      setRevealedData(res.data);
-      queryClient.invalidateQueries({ queryKey: ['submission', id] });
-      setRevealOpen(false);
-    },
-  });
-
-  if (loadingSub) {
+  if (submission.isLoading) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-9 w-48" />
+      <div className="space-y-6" role="status" aria-label="Loading candidate">
+        <Skeleton className="h-8 w-64" />
         <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-          <Skeleton className="h-72 rounded-lg" />
-          <Skeleton className="h-72 rounded-lg" />
+          <Skeleton className="h-80" />
+          <Skeleton className="h-80" />
         </div>
       </div>
     );
   }
-
-  if (!submission) {
-    return <div className="rounded-lg border border-slate-200 bg-white p-8 text-sm text-slate-500">Candidate not found.</div>;
+  if (submission.isError || !candidate) {
+    return (
+      <Card>
+        {getErrorStatus(submission.error) === 404 ? (
+          <EmptyState title="Candidate not found" description="They may belong to another workspace." action={<Button asChild><Link to="/candidates">Back to candidates</Link></Button>} />
+        ) : (
+          <ErrorState message={getErrorMessage(submission.error)} onRetry={() => submission.refetch()} />
+        )}
+      </Card>
+    );
   }
 
-  let extractedUrls: ProfessionalProfileUrl[] = [];
-  if (submission.extractedUrlsJson) {
-    try {
-      const parsed = JSON.parse(submission.extractedUrlsJson) as unknown;
-      extractedUrls = Array.isArray(parsed)
-        ? parsed.filter((item): item is ProfessionalProfileUrl =>
-            typeof item === 'object' &&
-            item !== null &&
-            typeof (item as ProfessionalProfileUrl).platform === 'string' &&
-            typeof (item as ProfessionalProfileUrl).url === 'string'
-          )
-        : [];
-    } catch (e) {
-      console.error('Failed to parse extracted URLs JSON', e);
-    }
-  }
+  const alias = candidateAlias(candidate);
+  // The API only returns these fields to an owner/admin after a reveal.
+  const revealed = candidate.processingStatus === 'REVEALED' && !!candidate.candidateName;
+  const status = processingStatus(candidate.processingStatus);
+  const stage = stageKey(candidate);
+  const links = parseLinks(candidate.extractedUrlsJson);
+  const scoreValue = score.data?.scoreValue ?? candidate.matchScore ?? null;
 
-  const isRevealed = submission.processingStatus === 'REVEALED' || !!revealedData;
-  const isAdmin = hasAdminPrivileges(user?.role);
-  const canShowIdentity = isAdmin && isRevealed;
-  const displayName = safeCandidateLabel(submission, canShowIdentity, revealedData);
-  const displayEmail = canShowIdentity ? (revealedData?.candidateEmail || submission.candidateEmail) : null;
-  const scoreValue = score?.scoreValue ?? submission.matchScore ?? submission.overallScore ?? 0;
-  const explainabilityTags = score?.explainabilityTags ?? [];
-
-  const handleDownloadResume = async () => {
+  const downloadResume = async () => {
     try {
       const res = await api.get(`/submissions/${id}/resume`, { responseType: 'blob' });
-      const url = window.URL.createObjectURL(new Blob([res.data]));
-      const link = document.createElement('a');
-      link.href = url;
-      const contentDisposition = res.headers['content-disposition'];
-      let filename = 'resume.pdf';
-      if (contentDisposition) {
-        const match = contentDisposition.match(/filename="?([^"]+)"?/);
-        if (match?.[1]) filename = match[1];
-      }
-      link.setAttribute('download', filename);
-      document.body.appendChild(link);
-      link.click();
-      link.parentNode?.removeChild(link);
-    } catch (err) {
-      console.error('Failed to download resume', err);
-      alert('Failed to download resume. It may not exist or you do not have permission.');
+      const filename = /filename="?([^";]+)"?/.exec(res.headers['content-disposition'] ?? '')?.[1] ?? 'resume';
+      const url = URL.createObjectURL(res.data as Blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'The resume could not be downloaded.'));
     }
   };
 
   return (
-    <div className="space-y-8">
-      {submission.flaggedSuspicious && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-5">
-          <div className="flex gap-3">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-            <div>
-              <h3 className="font-semibold text-amber-950">Suspicious submission activity</h3>
-              <p className="mt-1 text-sm leading-6 text-amber-800">This submission was flagged by preprocessing checks and should be reviewed carefully.</p>
-              {isAdmin && submission.flagReason && (
-                <p className="mt-3 rounded-md border border-amber-200 bg-white/70 p-3 text-xs leading-5 text-amber-900">{submission.flagReason}</p>
-              )}
-            </div>
-          </div>
-        </div>
+    <>
+      <PageHeader
+        crumbs={
+          candidate.campaignId
+            ? [{ label: 'Jobs', to: '/jobs' }, { label: job.data?.title ?? 'Job', to: jobRoute(candidate.campaignId) }, { label: alias }]
+            : [{ label: 'Candidates', to: '/candidates' }, { label: alias }]
+        }
+        title={revealed ? candidate.candidateName : alias}
+        meta={
+          <>
+            {revealed && <span>Reviewed as {alias}</span>}
+            <span>Received {formatDate(candidate.receivedAt)}</span>
+            <Badge tone={status.tone}>{status.label}</Badge>
+            <StageBadge submission={candidate} />
+          </>
+        }
+      />
+
+      {candidate.flaggedSuspicious && (
+        <Callout tone="warning" icon={<ShieldAlert />} title="This application was flagged">
+          Text that looked like an attempt to manipulate automated scoring was found and removed before scoring. Review the result with care.
+          {isAdmin && candidate.flagReason && <span className="mt-1 block font-mono text-xs">{sentenceCase(candidate.flagReason.split(',')[0])}</span>}
+        </Callout>
+      )}
+      {candidate.processingStatus === 'FAILED' && (
+        <Callout tone="danger" title="This application could not be processed">It has no profile or score. The original submission is still stored.</Callout>
+      )}
+      {candidate.processingStatus === 'RECEIVED' && (
+        <Callout tone="neutral" title="Not scored yet">This application has been received but has not been analysed, so no profile or match score is available.</Callout>
       )}
 
-      <div className="space-y-4">
-        <Link to={jobRoute(submission.campaignId)} className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition-colors hover:text-slate-950">
-          <ArrowLeft className="h-4 w-4" /> Back to campaign
-        </Link>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <PageHeader
-            eyebrow="Candidate review"
-            title={displayName}
-            description={displayEmail || 'Identity details are hidden during initial review.'}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge className={statusClasses(submission.processingStatus)}>{titleCaseStatus(submission.processingStatus)}</StatusBadge>
-            {isAdmin && !isRevealed && !revealedData && (
-              <Dialog open={revealOpen} onOpenChange={setRevealOpen}>
-                <DialogTrigger asChild>
-                  <Button className="bg-slate-950 text-white hover:bg-slate-800">
-                    <Eye className="h-4 w-4" /> Reveal identity
-                  </Button>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2 text-amber-700">
-                      <ShieldAlert className="h-5 w-5" /> Confirm identity reveal
-                    </DialogTitle>
-                    <DialogDescription className="pt-2">
-                      This will unmask candidate PII for your account and create an immutable audit event.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <DialogFooter className="gap-2">
-                    <Button variant="outline" onClick={() => setRevealOpen(false)}>Cancel</Button>
-                    <Button className="bg-amber-600 text-white hover:bg-amber-700" onClick={() => revealMutation.mutate()} disabled={revealMutation.isPending}>
-                      {revealMutation.isPending ? 'Revealing...' : 'Acknowledge and reveal'}
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
-        <div className="space-y-6">
-          <SectionCard title="Profile overview" description="Recruiter-facing details are anonymized unless an admin reveal has been performed.">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="min-w-0 space-y-6">
+          <Card>
+            <CardHeader title="Background" description="Extracted from the application. Details that could identify the candidate are withheld." />
+            <CardBody className="space-y-5">
+              <DescriptionList
+                columns={3}
+                items={[
+                  { label: 'Experience', value: candidate.yearsOfExperience != null ? `${candidate.yearsOfExperience} years` : '—' },
+                  { label: 'Current role', value: candidate.currentJobRole || '—' },
+                  { label: 'Current employer', value: revealed ? candidate.currentCompany || '—' : <Hidden /> },
+                ]}
+              />
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Experience</p>
-                <p className="mt-1 font-medium text-slate-950">{submission.yearsOfExperience != null ? `${submission.yearsOfExperience} years` : 'Not available'}</p>
-              </div>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Current role</p>
-                <p className="mt-1 truncate font-medium text-slate-950" title={submission.currentJobRole || ''}>{submission.currentJobRole || 'Not available'}</p>
-              </div>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Current company</p>
-                <p className="mt-1 font-medium text-slate-950">{canShowIdentity ? (submission.currentCompany || 'Not available') : 'Hidden until reveal'}</p>
-              </div>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Contact</p>
-                {canShowIdentity ? (
-                  <p className="mt-1 text-sm leading-5 text-slate-700">{submission.phone || 'No phone'}<br />{displayEmail || 'No email'}</p>
-                ) : (
-                  <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700"><Lock className="h-3 w-3" /> Hidden</span>
+                <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Experience</h3>
+                {profile.isLoading ? <Skeleton className="mt-2 h-20 w-full" /> : (
+                  <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6">{profile.data?.experienceSummary || 'No summary available.'}</p>
                 )}
               </div>
-            </div>
-          </SectionCard>
+              <div>
+                <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Education</h3>
+                {profile.isLoading ? <Skeleton className="mt-2 h-10 w-full" /> : (
+                  <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6">{profile.data?.educationSummaryRedacted || 'No summary available.'}</p>
+                )}
+              </div>
+            </CardBody>
+          </Card>
 
-          {extractedUrls.length > 0 && (
-            <SectionCard title="Professional profiles" description={canShowIdentity ? 'Profile links extracted from the application.' : 'Profile links are treated as identity-bearing and stay locked until reveal.'}>
-              <div className="grid gap-3 md:grid-cols-2">
-                {extractedUrls.map((item, idx) => {
-                  const isLocked = !canShowIdentity || item.url === '[REDACTED]';
+          {links.length > 0 && (
+            <Card>
+              <CardHeader title="Profiles and links" description={revealed ? 'Found in the application.' : 'These can identify the candidate, so they open only after a reveal.'} />
+              <ul className="divide-y">
+                {links.map((link, index) => {
+                  const locked = !revealed || link.url === '[REDACTED]';
                   return (
-                    <div key={`${item.platform}-${idx}`} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">{item.platform}</p>
-                        <p className="mt-1 truncate text-sm font-medium text-slate-800" title={isLocked ? undefined : item.url}>{isLocked ? 'Available after reveal' : cleanUrlLabel(item.url)}</p>
-                      </div>
-                      {isLocked ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700"><Lock className="h-3 w-3" /> Locked</span>
+                    <li key={`${link.platform}-${index}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                      <span className="font-medium">{link.platform}</span>
+                      {locked ? (
+                        <Hidden />
                       ) : (
-                        <a href={item.url.startsWith('http') ? item.url : `https://${item.url}`} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100">
-                          Open <ExternalLink className="h-3 w-3" />
+                        <a href={/^https?:\/\//i.test(link.url) ? link.url : `https://${link.url}`} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 truncate text-brand hover:underline">
+                          {hostLabel(link.url)} <ExternalLink className="size-3.5 shrink-0" aria-hidden />
                         </a>
                       )}
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
-            </SectionCard>
+              </ul>
+            </Card>
           )}
 
-          <SectionCard
-            title={canShowIdentity ? 'Candidate experience' : 'Anonymized experience'}
-            description="Parsed summary from the candidate profile."
-            action={canShowIdentity && (submission.hasResumeFile ? (
-              <Button onClick={handleDownloadResume} variant="outline" size="sm"><Download className="h-4 w-4" /> Original resume</Button>
-            ) : submission.resumeUrl ? (
-              <Button asChild variant="outline" size="sm">
-                <a href={submission.resumeUrl} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink className="h-4 w-4" /> Resume link</a>
-              </Button>
-            ) : null)}
-          >
-            {loadingProfile ? <Skeleton className="h-32 w-full" /> : (
-              <div className="space-y-6 text-sm leading-7 text-slate-700">
-                <p className="whitespace-pre-wrap">{profile?.experienceSummary || 'No experience summary available.'}</p>
-                <div>
-                  <h4 className="mb-2 text-sm font-semibold text-slate-950">Education</h4>
-                  <p className="rounded-lg border border-slate-200 bg-slate-50 p-3">{profile?.educationSummaryRedacted || 'No education summary available.'}</p>
-                </div>
-              </div>
-            )}
-          </SectionCard>
-
-          {isRevealed && (
-            <SectionCard title="Recruiter notes" description="Private notes visible to your hiring team.">
-              <div className="space-y-5">
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <textarea value={newNote} onChange={(e) => setNewNote(e.target.value)} className="min-h-[88px] flex-1 rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-blue-500 focus:ring-3 focus:ring-blue-500/20" placeholder="Add a note..." />
-                  <Button onClick={() => addNoteMutation.mutate(newNote)} disabled={!newNote.trim() || addNoteMutation.isPending} className="self-end bg-slate-950 text-white hover:bg-slate-800">
-                    <Send className="h-4 w-4" /> {addNoteMutation.isPending ? 'Saving...' : 'Add note'}
-                  </Button>
-                </div>
-                {loadingNotes ? <Skeleton className="h-20 w-full" /> : notes?.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-slate-200 p-5 text-center text-sm text-slate-500">No notes yet.</p>
-                ) : (
-                  <div className="space-y-3">
-                    {notes?.map((note) => (
-                      <div key={note.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-medium text-slate-950">{formatActorName(note.authorEmail)}</span>
-                          <span className="text-xs text-slate-500">{formatDateTime(note.createdAt)}</span>
-                        </div>
-                        <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{note.content}</p>
-                      </div>
-                    ))}
+          {mayDecide && (
+            <Card>
+              <CardHeader title="Notes" description="Visible to your hiring team only." />
+              <CardBody className="space-y-4">
+                <form
+                  className="space-y-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (note.trim()) addNote.mutate(note.trim());
+                  }}
+                >
+                  <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note for your team" aria-label="New note" maxLength={5000} />
+                  <div className="flex justify-end">
+                    <Button type="submit" size="sm" loading={addNote.isPending} disabled={!note.trim()}>Add note</Button>
                   </div>
+                </form>
+                {notes.isLoading ? (
+                  <Skeleton className="h-14 w-full" />
+                ) : notes.isError ? (
+                  <p className="text-sm text-danger">{getErrorMessage(notes.error, 'Notes could not be loaded.')}</p>
+                ) : notes.data && notes.data.length > 0 ? (
+                  <ul className="space-y-3">
+                    {notes.data.map((item) => (
+                      <li key={item.id} className="flex gap-2.5">
+                        <Avatar name={item.authorEmail} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs text-muted-foreground">
+                            <span className="font-medium text-foreground">{item.authorEmail || 'Team member'}</span> · {formatDateTime(item.createdAt)}
+                          </p>
+                          <p className="mt-0.5 whitespace-pre-wrap text-sm leading-6">{item.content}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No notes yet.</p>
                 )}
-              </div>
-            </SectionCard>
+              </CardBody>
+            </Card>
           )}
         </div>
 
         <aside className="space-y-6">
-          <SectionCard className="xl:sticky xl:top-6" contentClassName="p-0">
-            <div className="border-b border-slate-100 bg-slate-950 p-6 text-white">
-              <div className="flex items-center gap-2 text-sm font-medium text-blue-100">
-                <Shield className="h-4 w-4" /> Match score
-              </div>
-              <div className="mt-4 text-5xl font-semibold tracking-tight">{loadingScore ? '-' : scoreValue}<span className="text-2xl text-slate-400">/100</span></div>
-            </div>
-            <div className="space-y-6 p-5">
-              <div>
-                <h4 className="text-sm font-semibold text-slate-950">Screening summary</h4>
-                <p className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-600">{score?.summaryReason || 'No screening summary available.'}</p>
-              </div>
-              <div>
-                <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-950"><CheckCircle2 className="h-4 w-4 text-emerald-600" /> Matched skills</h4>
-                <div className="flex flex-wrap gap-1.5">
-                  {score?.matchedSkills?.length ? score.matchedSkills.map((skill: string) => (
-                    <Badge key={skill} variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700">{skill}</Badge>
-                  )) : <span className="text-sm text-slate-400">None identified</span>}
-                </div>
-              </div>
-              <div>
-                <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-950"><XCircle className="h-4 w-4 text-rose-500" /> Missing skills</h4>
-                <div className="flex flex-wrap gap-1.5">
-                  {score?.missingSkills?.length ? score.missingSkills.map((skill: string) => (
-                    <Badge key={skill} variant="outline" className="border-slate-200 bg-slate-50 text-slate-600">{skill}</Badge>
-                  )) : <span className="text-sm text-slate-400">None identified</span>}
-                </div>
-              </div>
-              {explainabilityTags.length > 0 && (
-                <div className="border-t border-slate-100 pt-4">
-                  <div className="flex flex-wrap gap-2">
-                    {explainabilityTags.map((tag) => (
-                      <StatusBadge key={tag} className={scoreClasses(scoreValue)}>{tag.replace(/_/g, ' ')}</StatusBadge>
-                    ))}
+          <Card>
+            <CardHeader title="Identity" />
+            <CardBody>
+              {revealed ? (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <Avatar name={candidate.candidateName} size="lg" />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{candidate.candidateName}</p>
+                      <a href={`mailto:${candidate.candidateEmail}`} className="block truncate text-sm text-brand hover:underline">{candidate.candidateEmail}</a>
+                      {candidate.phone && <p className="text-sm text-muted-foreground">{candidate.phone}</p>}
+                    </div>
                   </div>
+                  {candidate.hasResumeFile ? (
+                    <Button className="w-full" onClick={downloadResume}><Download /> Download resume</Button>
+                  ) : candidate.resumeUrl ? (
+                    <Button className="w-full" asChild>
+                      <a href={candidate.resumeUrl} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink /> Open resume link</a>
+                    </Button>
+                  ) : null}
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Eye className="size-3.5" aria-hidden /> Revealed. Each reveal and download is in the audit log.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <Avatar hidden size="lg" />
+                    <div>
+                      <p className="font-medium">Hidden</p>
+                      <p className="text-sm text-muted-foreground">Name, contact details and resume</p>
+                    </div>
+                  </div>
+                  {candidate.processingStatus === 'REVEALED' ? (
+                    <p className="text-xs text-muted-foreground">An admin has revealed this candidate. Your role does not include identity details.</p>
+                  ) : isAdmin ? (
+                    <Button variant="primary" className="w-full" onClick={() => setRevealOpen(true)}><Eye /> Reveal identity</Button>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Only an owner or admin can reveal a candidate's identity.</p>
+                  )}
                 </div>
               )}
-            </div>
-          </SectionCard>
+            </CardBody>
+          </Card>
 
-          <SectionCard title="Decision" description="Move the candidate through shortlist review.">
-            {submission.pipelineStage === 'REJECTED' ? (
-              <StatusBadge className="border-rose-200 bg-rose-50 text-rose-700">Rejected</StatusBadge>
-            ) : submission.pipelineStage === 'SHORTLISTED' ? (
-              <StatusBadge className="border-blue-200 bg-blue-50 text-blue-700">Shortlisted {submission.shortlistTier ? `· ${titleCaseStatus(submission.shortlistTier)}` : ''}</StatusBadge>
-            ) : (
-              <div className="flex flex-col gap-2 sm:flex-row xl:flex-col">
-                <Button className="bg-blue-700 text-white hover:bg-blue-800" onClick={() => shortlistMutation.mutate()} disabled={shortlistMutation.isPending}>
-                  Add to shortlist
-                </Button>
-                <Button variant="outline" className="border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100" onClick={() => setRejectOpen(true)}>
-                  Reject
-                </Button>
-              </div>
-            )}
-          </SectionCard>
+          <Card>
+            <CardHeader title="Match" description={job.data ? `Against ${job.data.title}` : undefined} />
+            <CardBody className="space-y-4">
+              {score.isLoading ? (
+                <Skeleton className="h-24 w-full" />
+              ) : scoreValue == null ? (
+                <p className="text-sm text-muted-foreground">No match score. {candidate.campaignId ? 'This application has not been scored.' : 'This application was not matched to a job.'}</p>
+              ) : (
+                <>
+                  <div>
+                    <p className="tabular text-4xl font-semibold tracking-tight">
+                      {Math.round(scoreValue)}<span className="text-lg font-normal text-muted-foreground"> / 100</span>
+                    </p>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+                      <div className="h-full rounded-full bg-foreground" style={{ width: `${Math.max(0, Math.min(100, scoreValue))}%` }} />
+                    </div>
+                  </div>
+                  {score.data?.summaryReason && <p className="text-sm leading-6">{score.data.summaryReason}</p>}
+                  <SkillList title="Matched" skills={score.data?.matchedSkills} matched />
+                  <SkillList title="Missing" skills={score.data?.missingSkills} />
+                  {score.data?.explainabilityTags && score.data.explainabilityTags.length > 0 && (
+                    <ul className="flex flex-wrap gap-1.5 border-t pt-3">
+                      {score.data.explainabilityTags.map((tag) => <li key={tag}><Badge>{sentenceCase(tag)}</Badge></li>)}
+                    </ul>
+                  )}
+                </>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Decision" />
+            <CardBody className="space-y-3">
+              <p className="text-sm">
+                <span className="font-medium">{STAGES[stage].label}.</span>{' '}
+                <span className="text-muted-foreground">{STAGES[stage].description}.</span>
+              </p>
+              {!mayDecide ? (
+                <p className="text-xs text-muted-foreground">Your role can view candidates but not change their stage.</p>
+              ) : stage === 'REJECTED' ? null : (
+                <div className="flex flex-col gap-2">
+                  {stage === 'SCREENED' && (
+                    candidate.campaignId ? (
+                      <Button variant="primary" loading={shortlist.isPending} onClick={() => shortlist.mutate()}>Add to shortlist</Button>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">This candidate is not matched to a job, so they cannot be shortlisted.</p>
+                    )
+                  )}
+                  {stage === 'BUFFER' && (
+                    <Button variant="primary" loading={moveToPrimary.isPending} onClick={() => moveToPrimary.mutate()}>Move to shortlist</Button>
+                  )}
+                  <Button variant="danger-outline" onClick={() => setRejectOpen(true)}>Reject</Button>
+                </div>
+              )}
+            </CardBody>
+          </Card>
         </aside>
       </div>
 
-      <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
+      <Dialog open={revealOpen} onOpenChange={setRevealOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-rose-700"><XCircle className="h-5 w-5" /> Reject candidate</DialogTitle>
-            <DialogDescription>Provide a reason so the decision is clear to your hiring team.</DialogDescription>
+            <DialogTitle>Reveal this candidate's identity?</DialogTitle>
+            <DialogDescription>
+              You will see their name, contact details and resume. The reveal is permanent, is recorded in the audit log under your account, and cannot be undone.
+            </DialogDescription>
           </DialogHeader>
-          <textarea value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} className="min-h-[110px] rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-blue-500 focus:ring-3 focus:ring-blue-500/20" placeholder="Reason for rejection..." />
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setRejectOpen(false)}>Cancel</Button>
-            <Button className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => rejectMutation.mutate(rejectReason)} disabled={rejectMutation.isPending || !rejectReason.trim()}>
-              {rejectMutation.isPending ? 'Rejecting...' : 'Confirm rejection'}
-            </Button>
+          <DialogFooter>
+            <Button onClick={() => setRevealOpen(false)}>Cancel</Button>
+            <Button variant="primary" loading={reveal.isPending} onClick={() => reveal.mutate()}>Reveal identity</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <RejectDialog open={rejectOpen} candidate={alias} pending={reject.isPending} onCancel={() => setRejectOpen(false)} onConfirm={(reason) => reject.mutate(reason)} />
+    </>
+  );
+}
+
+function Hidden() {
+  return (
+    <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+      <Lock className="size-3.5" aria-hidden /> Hidden until reveal
+    </span>
+  );
+}
+
+function SkillList({ title, skills, matched = false }: { title: string; skills?: string[]; matched?: boolean }) {
+  return (
+    <div>
+      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title} skills</h3>
+      {skills && skills.length > 0 ? (
+        <ul className="mt-1.5 space-y-1">
+          {skills.map((skill) => (
+            <li key={skill} className="flex items-center gap-2 text-sm">
+              {matched ? <Check className="size-3.5 shrink-0 text-success" aria-hidden /> : <Minus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+              <span className={cn(!matched && 'text-muted-foreground')}>{skill}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1.5 text-sm text-muted-foreground">None</p>
+      )}
     </div>
   );
 }

@@ -1,86 +1,92 @@
 import type { ReactNode } from 'react';
-import { Badge } from './badge';
-import { cn } from '../../lib/utils';
+import { Link } from 'react-router-dom';
+import { AlertCircle, ChevronRight } from 'lucide-react';
+import { Button } from './button';
+import { cn } from '@/lib/utils';
 
+export interface Crumb {
+  label: string;
+  to?: string;
+}
+
+/** Page title block: optional breadcrumb trail, title, supporting line, and actions on the right. */
 export function PageHeader({
-  eyebrow,
   title,
   description,
-  action,
+  crumbs,
+  meta,
+  actions,
 }: {
-  eyebrow?: string;
-  title: string;
-  description?: string;
-  action?: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
+  crumbs?: Crumb[];
+  meta?: ReactNode;
+  actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
-        {eyebrow && (
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-blue-600">
-            {eyebrow}
-          </p>
-        )}
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-950">{title}</h1>
-        {description && <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">{description}</p>}
+    <header className="space-y-3">
+      {crumbs && crumbs.length > 0 && (
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
+          {crumbs.map((crumb, index) => (
+            <span key={`${crumb.label}-${index}`} className="flex items-center gap-1">
+              {index > 0 && <ChevronRight className="size-3.5" aria-hidden />}
+              {crumb.to ? (
+                <Link to={crumb.to} className="hover:text-foreground hover:underline">{crumb.label}</Link>
+              ) : (
+                <span className="text-foreground">{crumb.label}</span>
+              )}
+            </span>
+          ))}
+        </nav>
+      )}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-1.5">
+          <h1 className="text-2xl">{title}</h1>
+          {description && <p className="max-w-2xl text-sm text-muted-foreground">{description}</p>}
+          {meta && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5 text-sm text-muted-foreground">{meta}</div>}
+        </div>
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+    </header>
+  );
+}
+
+/** A bordered surface. Flat by design: hierarchy comes from spacing and type, not shadows. */
+export function Card({ className, children }: { className?: string; children: ReactNode }) {
+  return <section className={cn('rounded-lg border bg-card', className)}>{children}</section>;
+}
+
+export function CardHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <h2 className="text-base">{title}</h2>
+        {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+      </div>
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
-export function SectionCard({
-  title,
-  description,
-  action,
-  children,
-  className,
-  contentClassName,
-}: {
-  title?: string;
-  description?: string;
-  action?: ReactNode;
-  children: ReactNode;
-  className?: string;
-  contentClassName?: string;
-}) {
-  return (
-    <section className={cn('overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm', className)}>
-      {(title || description || action) && (
-        <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            {title && <h2 className="text-base font-semibold text-slate-950">{title}</h2>}
-            {description && <p className="mt-1 text-sm leading-5 text-slate-500">{description}</p>}
-          </div>
-          {action && <div className="shrink-0">{action}</div>}
-        </div>
-      )}
-      <div className={cn('p-5', contentClassName)}>{children}</div>
-    </section>
-  );
+export function CardBody({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn('p-4', className)}>{children}</div>;
 }
 
-export function MetricCard({
-  label,
-  value,
-  detail,
-  icon,
-}: {
-  label: string;
-  value: ReactNode;
-  detail?: string;
-  icon?: ReactNode;
-}) {
+/** A single figure with its label. Only for numbers that come from real data. */
+export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-slate-500">{label}</p>
-          <div className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">{value}</div>
-        </div>
-        {icon && <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-700">{icon}</div>}
-      </div>
-      {detail && <p className="mt-3 text-xs text-slate-500">{detail}</p>}
+    <div className="rounded-lg border bg-card px-4 py-3">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="tabular mt-1 text-2xl font-semibold tracking-tight">{value}</p>
+      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -93,23 +99,100 @@ export function EmptyState({
 }: {
   icon?: ReactNode;
   title: string;
-  description?: string;
+  description?: ReactNode;
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-      {icon && <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-400">{icon}</div>}
-      <h3 className="text-base font-semibold text-slate-950">{title}</h3>
-      {description && <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">{description}</p>}
-      {action && <div className="mt-5">{action}</div>}
+    <div className="flex flex-col items-center px-6 py-14 text-center">
+      {icon && <div className="mb-3 text-muted-foreground/60 [&_svg]:size-7">{icon}</div>}
+      <h3 className="text-base">{title}</h3>
+      {description && <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }
 
-export function StatusBadge({ children, className }: { children: ReactNode; className?: string }) {
+/** Shown when a request fails, with a way to try again. Never render an empty state for an error. */
+export function ErrorState({ message, onRetry }: { message?: string; onRetry?: () => void }) {
   return (
-    <Badge variant="outline" className={cn('h-6 rounded-full px-2.5 text-xs font-medium', className)}>
-      {children}
-    </Badge>
+    <div role="alert" className="flex flex-col items-center px-6 py-14 text-center">
+      <AlertCircle className="mb-3 size-7 text-danger" aria-hidden />
+      <h3 className="text-base">Something went wrong</h3>
+      <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+        {message || 'We could not load this information. Check your connection and try again.'}
+      </p>
+      {onRetry && (
+        <Button className="mt-4" size="sm" onClick={onRetry}>Try again</Button>
+      )}
+    </div>
+  );
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={cn('animate-pulse rounded bg-muted', className)} aria-hidden />;
+}
+
+/** Placeholder rows while a table or list loads. */
+export function LoadingRows({ rows = 5 }: { rows?: number }) {
+  return (
+    <div className="divide-y" role="status" aria-label="Loading">
+      {Array.from({ length: rows }).map((_, index) => (
+        <div key={index} className="flex items-center gap-4 px-4 py-3.5">
+          <Skeleton className="h-4 w-1/3" />
+          <Skeleton className="h-4 w-1/5" />
+          <Skeleton className="ml-auto h-4 w-16" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Inline notice for page-level information, warnings and errors. */
+export function Callout({
+  tone = 'neutral',
+  icon,
+  title,
+  children,
+  action,
+}: {
+  tone?: 'neutral' | 'brand' | 'warning' | 'danger';
+  icon?: ReactNode;
+  title?: string;
+  children?: ReactNode;
+  action?: ReactNode;
+}) {
+  const tones = {
+    neutral: 'border-border bg-muted/60',
+    brand: 'border-brand/20 bg-brand-subtle',
+    warning: 'border-warning/30 bg-warning-subtle',
+    danger: 'border-danger/25 bg-danger-subtle',
+  };
+  const iconTones = { neutral: 'text-muted-foreground', brand: 'text-brand', warning: 'text-warning', danger: 'text-danger' };
+  return (
+    <div className={cn('flex flex-col gap-3 rounded-lg border px-4 py-3 sm:flex-row sm:items-center sm:justify-between', tones[tone])}>
+      <div className="flex min-w-0 gap-3">
+        {icon && <span className={cn('mt-0.5 shrink-0 [&_svg]:size-4', iconTones[tone])}>{icon}</span>}
+        <div className="min-w-0 text-sm">
+          {title && <p className="font-medium text-foreground">{title}</p>}
+          {children && <div className="text-muted-foreground">{children}</div>}
+        </div>
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
+/** Label and value pairs laid out in a responsive grid. */
+export function DescriptionList({ items, columns = 2 }: { items: Array<{ label: string; value: ReactNode }>; columns?: 2 | 3 | 4 }) {
+  const cols = { 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-2 lg:grid-cols-4' };
+  return (
+    <dl className={cn('grid gap-x-6 gap-y-4', cols[columns])}>
+      {items.map((item) => (
+        <div key={item.label} className="min-w-0">
+          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.label}</dt>
+          <dd className="mt-1 text-sm text-foreground">{item.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

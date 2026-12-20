@@ -1,73 +1,31 @@
-# React + TypeScript + Vite
+# HireBlind frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + TypeScript + Vite, styled with Tailwind CSS 3.
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm ci
+npm run dev      # http://localhost:5173, proxies /api to the gateway on :8080
+npm run build    # type-check and build to dist/
+npm run lint
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Structure
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| Path | Contents |
+|---|---|
+| `src/index.css`, `tailwind.config.js` | Design tokens (colour, type scale, radius). Pages use semantic names such as `bg-card`, `text-muted-foreground`, `text-danger`; never raw palette colours. |
+| `src/components/ui/` | Shared building blocks: button, badge, form fields, dialog, table, tabs, toast, page header, card, empty/loading/error states. |
+| `src/components/layout/` | The signed-in application shell (sidebar and navigation). |
+| `src/components/auth/`, `src/components/hiring/` | Pieces shared by the sign-in pages and by the job and candidate pages. |
+| `src/lib/` | API client, data hooks (`queries.ts`), action hook with feedback (`useAction.ts`), display rules for statuses and scores (`display.ts`), roles, types. |
+| `src/pages/` | One file per route. Signed-in pages are loaded on demand. |
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+## Conventions
+
+* Every request state is handled: loading (skeleton), empty, and error with a retry.
+* Every action gives feedback through a toast and refreshes the data it changed.
+* Candidate identity is never shown unless the API returns it, which it only does for an
+  owner or admin after a reveal.
+* Role checks in the UI only hide controls; the API enforces the same rules.
+
+Google sign-in is shown only when `VITE_GOOGLE_CLIENT_ID` is set (see `.env.example`).

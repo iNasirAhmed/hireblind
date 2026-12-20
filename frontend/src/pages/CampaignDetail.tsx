@@ -1,394 +1,430 @@
-import React from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, CheckCircle, ChevronRight, Copy, FolderArchive, ShieldAlert, User, XCircle } from 'lucide-react';
-import { api } from '../lib/api';
-import { useAuthStore } from '../store/authStore';
-import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
-import { Badge } from '../components/ui/badge';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
-import { EmptyState, MetricCard, PageHeader, SectionCard, StatusBadge } from '../components/ui/page';
-import { candidateRoute, formatDate, safeCandidateLabel, scoreClasses, statusClasses, titleCaseStatus } from '../lib/display';
-import { hasAdminPrivileges } from '../lib/roles';
+import { Copy, ExternalLink, ShieldAlert, Users } from 'lucide-react';
+import { api } from '@/lib/api';
+import { useAuthStore } from '@/store/authStore';
+import { canDecide, hasAdminPrivileges } from '@/lib/roles';
+import { useCampaign, useSubmissions } from '@/lib/queries';
+import { useAction } from '@/lib/useAction';
+import { STAGES, candidateAlias, candidateRoute, formatDate, jobStatus, stageKey, type StageKey } from '@/lib/display';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import type { Campaign, Submission } from '@/lib/types';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input, Field } from '@/components/ui/input';
+import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, LoadingRows, PageHeader, Skeleton } from '@/components/ui/page';
+import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
+import { Tabs } from '@/components/ui/tabs';
+import { toast } from '@/components/ui/toast';
+import { RejectDialog } from '@/components/hiring/RejectDialog';
 
-interface PipelineStage {
-  id: string;
-  name: string;
-  orderIndex: number;
-}
+type Tab = 'candidates' | 'pipeline' | 'details';
+type Transition = 'activate' | 'close' | 'archive';
 
-interface Campaign {
-  id: string;
-  title: string;
-  description?: string;
-  status: string;
-  totalVacancies?: number;
-  publicSlug?: string;
-  pipelineStages?: PipelineStage[];
-}
-
-interface Submission {
-  id: string;
-  candidateLabel?: string;
-  matchScore?: number | null;
-  processingStatus?: string;
-  pipelineStage?: string;
-  receivedAt?: string;
-  flaggedSuspicious?: boolean;
-  shortlistTier?: string;
-  rejectionReason?: string;
-}
+const TRANSITIONS: Record<Transition, { done: string }> = {
+  activate: { done: 'Job published. It now accepts applications.' },
+  close: { done: 'Job closed. It no longer accepts applications.' },
+  archive: { done: 'Job archived.' },
+};
 
 export default function CampaignDetail() {
   const { id } = useParams();
-  const queryClient = useQueryClient();
-  const { user } = useAuthStore();
   const navigate = useNavigate();
-  const [deleteOpen, setDeleteOpen] = React.useState(false);
-  const [confirmTitle, setConfirmTitle] = React.useState('');
-  const [activeTab, setActiveTab] = React.useState<'ALL' | 'PIPELINE'>('ALL');
-  const [rejectOpen, setRejectOpen] = React.useState(false);
-  const [rejectCandidateId, setRejectCandidateId] = React.useState<string | null>(null);
-  const [rejectReason, setRejectReason] = React.useState('');
+  const role = useAuthStore((state) => state.user?.role);
+  const isAdmin = hasAdminPrivileges(role);
+  const mayDecide = canDecide(role);
 
-  const { data: campaign, isLoading: isLoadingCampaign } = useQuery<Campaign>({
-    queryKey: ['campaign', id],
-    queryFn: () => api.get(`/campaigns/${id}`).then((res) => res.data),
+  const [tab, setTab] = useState<Tab>('candidates');
+  const [rejecting, setRejecting] = useState<Submission | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+
+  const campaign = useCampaign(id);
+  const submissions = useSubmissions(id);
+  const refresh = [['submissions'], ['submission-stats']];
+
+  const transition = useAction<Transition>({
+    run: (action) => api.post(`/campaigns/${id}/${action}`),
+    invalidate: [['campaign', id], ['campaigns']],
+    onDone: () => setConfirmClose(false),
+  });
+  const shortlist = useAction<string>({
+    run: (submissionId) => api.post(`/submissions/${submissionId}/shortlist`, null, { params: { campaignId: id } }),
+    success: 'Candidate shortlisted.',
+    invalidate: refresh,
+  });
+  const moveToPrimary = useAction<string>({
+    // Admins use the capacity-checked promotion; recruiters approve a backup candidate.
+    run: (submissionId) => api.post(`/submissions/${submissionId}/${isAdmin ? 'promote' : 'shortlist/approve-buffer'}`),
+    success: 'Candidate moved to the shortlist.',
+    invalidate: refresh,
+  });
+  const reject = useAction<{ submissionId: string; reason: string }>({
+    run: ({ submissionId, reason }) => api.post(`/submissions/${submissionId}/shortlist/reject`, { reason }),
+    success: 'Candidate rejected.',
+    invalidate: refresh,
+    onDone: () => setRejecting(null),
+  });
+  const generate = useAction({
+    run: () => api.post(`/submissions/campaigns/${id}/shortlist/generate`),
+    success: 'Shortlist generated from match scores.',
+    invalidate: refresh,
   });
 
-  const { data: submissions = [], isLoading: isLoadingSubmissions } = useQuery<Submission[]>({
-    queryKey: ['campaign-submissions', id],
-    queryFn: () => api.get(`/submissions?campaignId=${id}`).then((res) => res.data),
-  });
+  if (campaign.isLoading) {
+    return (
+      <div className="space-y-6" role="status" aria-label="Loading job">
+        <Skeleton className="h-8 w-72" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+  if (campaign.isError || !campaign.data) {
+    const missing = getErrorStatus(campaign.error) === 404;
+    return (
+      <Card>
+        {missing ? (
+          <EmptyState title="Job not found" description="It may have been deleted, or it belongs to another workspace." action={<Button asChild><Link to="/jobs">Back to jobs</Link></Button>} />
+        ) : (
+          <ErrorState message={getErrorMessage(campaign.error)} onRetry={() => campaign.refetch()} />
+        )}
+      </Card>
+    );
+  }
 
-  const transitionMutation = useMutation({
-    mutationFn: (action: 'activate' | 'close' | 'archive') => api.post(`/campaigns/${id}/${action}`).then((res) => res.data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['campaign', id] });
-      queryClient.invalidateQueries({ queryKey: ['campaigns'] });
-    },
-  });
+  const job = campaign.data;
+  const status = jobStatus(job.status);
+  const candidates = submissions.data ?? [];
+  const byStage = (key: StageKey) => candidates.filter((c) => stageKey(c) === key);
+  const applicationUrl = job.status === 'ACTIVE' && job.publicSlug ? `${window.location.origin}/apply/${job.publicSlug}` : null;
+  const backupSlots = job.totalVacancies * job.bufferMultiplier;
 
-  const generateShortlistMutation = useMutation({
-    mutationFn: () => api.post(`/submissions/campaigns/${id}/shortlist/generate`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['campaign-submissions', id] }),
-  });
-
-  const approveBufferMutation = useMutation({
-    mutationFn: (subId: string) => api.post(`/submissions/${subId}/shortlist/approve-buffer`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['campaign-submissions', id] }),
-  });
-
-  const shortlistMutation = useMutation({
-    mutationFn: (subId: string) => api.post(`/submissions/${subId}/shortlist?campaignId=${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['campaign-submissions', id] }),
-  });
-
-  const promoteMutation = useMutation({
-    mutationFn: (subId: string) => api.post(`/submissions/${subId}/promote`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['campaign-submissions', id] }),
-  });
-
-  const rejectMutation = useMutation({
-    mutationFn: ({ subId, reason }: { subId: string; reason: string }) => api.post(`/submissions/${subId}/shortlist/reject`, { reason }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['campaign-submissions', id] });
-      setRejectOpen(false);
-      setRejectReason('');
-      setRejectCandidateId(null);
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: () => api.delete(`/campaigns/${id}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['campaigns'] });
-      setDeleteOpen(false);
-      navigate('/jobs');
-    },
-  });
-
-  const handleRejectClick = (subId: string) => {
-    setRejectCandidateId(subId);
-    setRejectOpen(true);
+  const copyLink = async () => {
+    if (!applicationUrl) return;
+    try {
+      await navigator.clipboard.writeText(applicationUrl);
+      toast.success('Application link copied.');
+    } catch {
+      toast.error('Could not copy. Select the link and copy it manually.');
+    }
   };
 
-  if (isLoadingCampaign) {
-    return <div className="rounded-lg border border-slate-200 bg-white p-8 text-sm text-slate-500">Loading job...</div>;
-  }
-
-  if (!campaign) {
-    return <div className="rounded-lg border border-slate-200 bg-white p-8 text-sm text-slate-500">Campaign not found.</div>;
-  }
-
-  const isAdmin = hasAdminPrivileges(user?.role);
-  const shortlistedCount = submissions.filter((s) => s.pipelineStage === 'SHORTLISTED').length;
-  const rejectedCount = submissions.filter((s) => s.pipelineStage === 'REJECTED').length;
-  const publicApplicationUrl = campaign.publicSlug ? `${window.location.origin}/apply/${campaign.publicSlug}` : '';
+  const rowActions = (candidate: Submission) => {
+    if (!mayDecide) return null;
+    const key = stageKey(candidate);
+    if (key === 'SCREENED') {
+      return (
+        <>
+          <Button size="sm" loading={shortlist.isPending && shortlist.variables === candidate.id} onClick={() => shortlist.mutate(candidate.id)}>Shortlist</Button>
+          <Button size="sm" variant="ghost" onClick={() => setRejecting(candidate)}>Reject</Button>
+        </>
+      );
+    }
+    if (key === 'BUFFER') {
+      return (
+        <>
+          <Button size="sm" loading={moveToPrimary.isPending && moveToPrimary.variables === candidate.id} onClick={() => moveToPrimary.mutate(candidate.id)}>Move to shortlist</Button>
+          <Button size="sm" variant="ghost" onClick={() => setRejecting(candidate)}>Reject</Button>
+        </>
+      );
+    }
+    if (key === 'PRIMARY') {
+      return <Button size="sm" variant="ghost" onClick={() => setRejecting(candidate)}>Reject</Button>;
+    }
+    return null;
+  };
 
   return (
-    <div className="space-y-8">
-      <div className="space-y-4">
-        <Link to="/jobs" className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-950">
-          <ArrowLeft className="h-4 w-4" /> Back to jobs
-        </Link>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <PageHeader
-            eyebrow="Job campaign"
-            title={campaign.title}
-            description={campaign.description}
-          />
-          {isAdmin && (
-            <div className="flex flex-wrap gap-2">
-              {campaign.status === 'DRAFT' && (
-                <Button onClick={() => transitionMutation.mutate('activate')} disabled={transitionMutation.isPending} className="bg-emerald-700 text-white hover:bg-emerald-800">
-                  <CheckCircle className="h-4 w-4" /> Publish
-                </Button>
-              )}
-              {campaign.status === 'ACTIVE' && (
-                <Button onClick={() => transitionMutation.mutate('close')} disabled={transitionMutation.isPending} variant="destructive">
-                  <XCircle className="h-4 w-4" /> Close
-                </Button>
-              )}
-              {campaign.status === 'CLOSED' && (
-                <Button onClick={() => transitionMutation.mutate('archive')} disabled={transitionMutation.isPending} variant="outline">
-                  <FolderArchive className="h-4 w-4" /> Archive
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+    <>
+      <PageHeader
+        crumbs={[{ label: 'Jobs', to: '/jobs' }, { label: job.title }]}
+        title={<span className="flex flex-wrap items-center gap-2.5">{job.title} <Badge tone={status.tone}>{status.label}</Badge></span>}
+        meta={
+          <>
+            {[job.department, job.employmentType, job.locationType].filter(Boolean).map((item) => <span key={item}>{item}</span>)}
+            <span>{job.totalVacancies} {job.totalVacancies === 1 ? 'vacancy' : 'vacancies'}</span>
+            <span>Created {formatDate(job.createdAt)}</span>
+          </>
+        }
+        actions={isAdmin && (
+          <>
+            {job.status === 'DRAFT' && (
+              <Button variant="primary" loading={transition.isPending} onClick={() => transition.mutate('activate', { onSuccess: () => toast.success(TRANSITIONS.activate.done) })}>Publish job</Button>
+            )}
+            {job.status === 'ACTIVE' && <Button onClick={() => setConfirmClose(true)}>Close job</Button>}
+            {job.status === 'CLOSED' && (
+              <Button loading={transition.isPending} onClick={() => transition.mutate('archive', { onSuccess: () => toast.success(TRANSITIONS.archive.done) })}>Archive</Button>
+            )}
+          </>
+        )}
+      />
 
-      <div className="grid gap-4 md:grid-cols-4">
-        <MetricCard label="Total candidates" value={isLoadingSubmissions ? '-' : submissions.length} detail="Applications received" icon={<User className="h-5 w-5" />} />
-        <MetricCard label="Shortlisted" value={shortlistedCount} detail="In review pipeline" icon={<CheckCircle className="h-5 w-5" />} />
-        <MetricCard label="Rejected" value={rejectedCount} detail="Removed from shortlist" icon={<XCircle className="h-5 w-5" />} />
-        <MetricCard label="Status" value={<span className="text-xl">{titleCaseStatus(campaign.status)}</span>} detail={`${campaign.totalVacancies || 0} vacancies`} icon={<FolderArchive className="h-5 w-5" />} />
-      </div>
-
-      {publicApplicationUrl && (
-        <div className="flex flex-col gap-3 rounded-lg border border-blue-100 bg-blue-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-sm font-semibold text-blue-950">Public application link</p>
-            <a href={publicApplicationUrl} target="_blank" rel="noreferrer" className="mt-1 block break-all text-sm text-blue-700 hover:underline">{publicApplicationUrl}</a>
-          </div>
-          <Button type="button" variant="outline" onClick={() => navigator.clipboard?.writeText(publicApplicationUrl)} className="w-fit border-blue-200 bg-white text-blue-700 hover:bg-blue-50">
-            <Copy className="h-4 w-4" /> Copy
-          </Button>
-        </div>
+      {job.status === 'DRAFT' && (
+        <Callout tone="neutral" title="This job is a draft">
+          Applicants cannot see it yet. {isAdmin ? 'Publish it to get an application link.' : 'An admin needs to publish it.'}
+        </Callout>
       )}
-
-      <div className="flex gap-2 border-b border-slate-200">
-        {[
-          ['ALL', 'All candidates'],
-          ['PIPELINE', 'Pipeline'],
-        ].map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setActiveTab(key as 'ALL' | 'PIPELINE')}
-            className={`border-b-2 px-4 py-3 text-sm font-medium transition-colors ${activeTab === key ? 'border-blue-700 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-950'}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {activeTab === 'ALL' && (
-        <SectionCard
-          title="Anonymized candidates"
-          description="Ranked by match score. PII remains hidden until an authorized reveal."
-          action={isAdmin && campaign.status === 'CLOSED' && (
-            <Button onClick={() => generateShortlistMutation.mutate()} disabled={generateShortlistMutation.isPending} className="bg-blue-700 text-white hover:bg-blue-800">
-              {generateShortlistMutation.isPending ? 'Generating...' : 'Generate shortlist'}
-            </Button>
-          )}
-          contentClassName="p-0"
+      {applicationUrl && (
+        <Callout
+          tone="brand"
+          title="Application link"
+          action={
+            <div className="flex gap-2">
+              <Button size="sm" onClick={copyLink}><Copy /> Copy</Button>
+              <Button size="sm" asChild><a href={applicationUrl} target="_blank" rel="noreferrer"><ExternalLink /> Open</a></Button>
+            </div>
+          }
         >
-          {isLoadingSubmissions ? (
-            <div className="p-8 text-sm text-slate-500">Loading candidates...</div>
-          ) : submissions.length === 0 ? (
-            <EmptyState icon={<User className="h-5 w-5" />} title="No candidates yet" description="Applications will appear here once candidates submit the public form." />
-          ) : (
-            <>
-              <div className="hidden overflow-x-auto lg:block">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                    <tr>
-                      <th className="px-5 py-3">Candidate</th>
-                      <th className="px-5 py-3">Match score</th>
-                      <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3">Pipeline stage</th>
-                      <th className="px-5 py-3">Received</th>
-                      <th className="px-5 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {submissions.map((sub) => (
-                      <tr key={sub.id} className="hover:bg-slate-50">
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-xs font-semibold text-blue-700">
-                              {safeCandidateLabel(sub, false).slice(0, 2).toUpperCase()}
-                            </div>
-                            <div>
-                              <div className="font-semibold text-slate-950">{safeCandidateLabel(sub, false)}</div>
-                              {sub.flaggedSuspicious && <div className="mt-1 flex items-center gap-1 text-xs text-amber-700"><AlertTriangle className="h-3 w-3" /> Flagged for review</div>}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-5 py-4"><StatusBadge className={scoreClasses(sub.matchScore)}>{sub.matchScore != null ? `${sub.matchScore}%` : 'Not scored'}</StatusBadge></td>
-                        <td className="px-5 py-4"><StatusBadge className={statusClasses(sub.processingStatus)}>{titleCaseStatus(sub.processingStatus)}</StatusBadge></td>
-                        <td className="px-5 py-4"><StatusBadge className={statusClasses(sub.pipelineStage || 'SCREENED')}>{titleCaseStatus(sub.pipelineStage || 'SCREENED')}</StatusBadge></td>
-                        <td className="px-5 py-4 text-slate-500">{formatDate(sub.receivedAt)}</td>
-                        <td className="px-5 py-4">
-                          <div className="flex flex-wrap justify-end gap-2">
-                            <Link to={candidateRoute(sub.id)}>
-                              <Button variant="outline" size="sm">Review</Button>
-                            </Link>
-                            {sub.pipelineStage === 'REJECTED' ? (
-                              <Badge variant="outline" className="border-rose-200 bg-rose-50 text-rose-700">Rejected</Badge>
-                            ) : sub.pipelineStage === 'SHORTLISTED' ? (
-                              <>
-                                <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700">{sub.shortlistTier || 'Shortlisted'}</Badge>
-                                <Button variant="outline" size="sm" onClick={() => promoteMutation.mutate(sub.id)} disabled={promoteMutation.isPending}>Promote</Button>
-                                {sub.shortlistTier === 'BUFFER' && <Button variant="outline" size="sm" onClick={() => approveBufferMutation.mutate(sub.id)} disabled={approveBufferMutation.isPending}>Approve buffer</Button>}
-                              </>
-                            ) : (
-                              <>
-                                <Button size="sm" className="bg-blue-700 text-white hover:bg-blue-800" onClick={() => shortlistMutation.mutate(sub.id)} disabled={shortlistMutation.isPending}>Shortlist</Button>
-                                <Button variant="outline" size="sm" className="border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100" onClick={() => handleRejectClick(sub.id)}>Reject</Button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <span className="break-all font-mono text-xs">{applicationUrl}</span>
+        </Callout>
+      )}
 
-              <div className="divide-y divide-slate-100 lg:hidden">
-                {submissions.map((sub) => (
-                  <div key={sub.id} className="p-5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-slate-950">{safeCandidateLabel(sub, false)}</p>
-                        <p className="mt-1 text-sm text-slate-500">{formatDate(sub.receivedAt)}</p>
+      <Tabs<Tab>
+        label="Job sections"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: 'candidates', label: 'Candidates', count: candidates.length },
+          { value: 'pipeline', label: 'Pipeline' },
+          { value: 'details', label: 'Details' },
+        ]}
+      />
+
+      {tab === 'candidates' && (
+        <Card>
+          <CardHeader
+            title="Ranked by match score"
+            description="Names and contact details stay hidden until an admin reveals a candidate."
+            actions={mayDecide && job.status === 'CLOSED' && candidates.length > 0 && (
+              <Button loading={generate.isPending} onClick={() => generate.mutate()}>Generate shortlist</Button>
+            )}
+          />
+          {submissions.isLoading ? (
+            <LoadingRows />
+          ) : submissions.isError ? (
+            <ErrorState message={getErrorMessage(submissions.error)} onRetry={() => submissions.refetch()} />
+          ) : candidates.length === 0 ? (
+            <EmptyState
+              icon={<Users />}
+              title="No candidates yet"
+              description={job.status === 'ACTIVE' ? 'Share the application link above. Candidates appear here as they apply.' : 'Candidates appear here once the job is published and people apply.'}
+            />
+          ) : (
+            <Table>
+              <THead>
+                <tr>
+                  <Th className="w-10 text-right">#</Th>
+                  <Th>Candidate</Th>
+                  <Th>Match</Th>
+                  <Th>Stage</Th>
+                  <Th>Received</Th>
+                  <Th><span className="sr-only">Actions</span></Th>
+                </tr>
+              </THead>
+              <TBody>
+                {candidates.map((candidate, index) => (
+                  <Tr key={candidate.id} interactive onClick={() => navigate(candidateRoute(candidate.id))}>
+                    <Td className="tabular text-right text-muted-foreground">{index + 1}</Td>
+                    <Td>
+                      <div className="flex items-center gap-2.5">
+                        <Avatar hidden />
+                        <div className="min-w-0">
+                          <Link to={candidateRoute(candidate.id)} className="whitespace-nowrap font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+                            {candidateAlias(candidate)}
+                          </Link>
+                          {candidate.flaggedSuspicious && (
+                            <p className="flex items-center gap-1 text-xs text-warning"><ShieldAlert className="size-3" aria-hidden /> Flagged for review</p>
+                          )}
+                        </div>
                       </div>
-                      <StatusBadge className={scoreClasses(sub.matchScore)}>{sub.matchScore != null ? `${sub.matchScore}%` : 'New'}</StatusBadge>
-                    </div>
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <Link to={candidateRoute(sub.id)}><Button variant="outline" size="sm">Review</Button></Link>
-                      <Button size="sm" className="bg-blue-700 text-white hover:bg-blue-800" onClick={() => shortlistMutation.mutate(sub.id)}>Shortlist</Button>
-                      <Button variant="outline" size="sm" className="border-rose-200 bg-rose-50 text-rose-700" onClick={() => handleRejectClick(sub.id)}>Reject</Button>
-                    </div>
-                  </div>
+                    </Td>
+                    <Td><Score value={candidate.matchScore} /></Td>
+                    <Td><StageBadge submission={candidate} /></Td>
+                    <Td className="whitespace-nowrap text-muted-foreground">{formatDate(candidate.receivedAt)}</Td>
+                    <Td onClick={(e) => e.stopPropagation()}>
+                      <div className="flex justify-end gap-1.5">{rowActions(candidate)}</div>
+                    </Td>
+                  </Tr>
                 ))}
-              </div>
-            </>
+              </TBody>
+            </Table>
           )}
-        </SectionCard>
+        </Card>
       )}
 
-      {activeTab === 'PIPELINE' && (
-        <SectionCard title="Pipeline" description="Track candidates across configured stages." contentClassName="overflow-x-auto p-5">
-          {campaign.pipelineStages && campaign.pipelineStages.length > 0 ? (
-            <div className="flex min-h-[420px] gap-4 pb-2">
-              {[...campaign.pipelineStages].sort((a, b) => a.orderIndex - b.orderIndex).map((stage) => {
-                const stageSubmissions = submissions.filter((s) => s.pipelineStage === stage.name);
-                return (
-                  <div key={stage.id} className="flex w-[300px] shrink-0 flex-col rounded-lg border border-slate-200 bg-slate-50">
-                    <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
-                      <h3 className="font-semibold text-slate-950">{stage.name}</h3>
-                      <Badge variant="outline">{stageSubmissions.length}</Badge>
+      {tab === 'pipeline' && (
+        submissions.isError ? (
+          <Card><ErrorState message={getErrorMessage(submissions.error)} onRetry={() => submissions.refetch()} /></Card>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {(['SCREENED', 'PRIMARY', 'BUFFER', 'REJECTED'] as StageKey[]).map((key) => {
+              const inStage = byStage(key);
+              const capacity = key === 'PRIMARY' ? job.totalVacancies : key === 'BUFFER' ? backupSlots : null;
+              return (
+                <section key={key} className="flex min-h-[220px] flex-col rounded-lg border bg-muted/40" aria-label={STAGES[key].label}>
+                  <header className="border-b px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm">{STAGES[key].label}</h3>
+                      <span className="tabular text-xs text-muted-foreground">{capacity != null ? `${inStage.length} of ${capacity}` : inStage.length}</span>
                     </div>
-                    <div className="flex-1 space-y-3 overflow-y-auto p-3">
-                      {stageSubmissions.length === 0 ? (
-                        <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">No candidates</div>
-                      ) : stageSubmissions.map((sub) => (
-                        <button key={sub.id} type="button" onClick={() => navigate(candidateRoute(sub.id))} className="w-full rounded-lg border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-blue-200 hover:shadow-md">
-                          <div className="flex items-start justify-between gap-3">
-                            <span className="font-semibold text-slate-950">{safeCandidateLabel(sub, false)}</span>
-                            <StatusBadge className={scoreClasses(sub.matchScore)}>{sub.matchScore != null ? `${sub.matchScore}%` : 'New'}</StatusBadge>
+                    <p className="text-xs text-muted-foreground">{STAGES[key].description}</p>
+                  </header>
+                  <ul className="flex-1 space-y-2 p-2">
+                    {submissions.isLoading && <li><Skeleton className="h-14 w-full" /></li>}
+                    {!submissions.isLoading && inStage.length === 0 && (
+                      <li className="px-2 py-6 text-center text-xs text-muted-foreground">No candidates</li>
+                    )}
+                    {inStage.map((candidate) => (
+                      <li key={candidate.id}>
+                        <Link to={candidateRoute(candidate.id)} className="block rounded-md border bg-card p-2.5 hover:border-foreground/30">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-sm font-medium">{candidateAlias(candidate)}</span>
+                            {candidate.flaggedSuspicious && <ShieldAlert className="size-3.5 shrink-0 text-warning" aria-label="Flagged for review" />}
                           </div>
-                          <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
-                            {formatDate(sub.receivedAt)}
-                            <ChevronRight className="h-4 w-4" />
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-              <div className="flex w-[300px] shrink-0 flex-col rounded-lg border border-rose-100 bg-rose-50/60">
-                <div className="flex items-center justify-between border-b border-rose-100 bg-rose-50 px-4 py-3">
-                  <h3 className="font-semibold text-rose-800">Rejected</h3>
-                  <Badge variant="outline" className="border-rose-200 bg-white text-rose-700">{rejectedCount}</Badge>
-                </div>
-                <div className="space-y-3 p-3">
-                  {submissions.filter((s) => s.pipelineStage === 'REJECTED').map((sub) => (
-                    <button key={sub.id} type="button" onClick={() => navigate(candidateRoute(sub.id))} className="w-full rounded-lg border border-rose-100 bg-white p-3 text-left">
-                      <p className="font-semibold text-slate-950">{safeCandidateLabel(sub, false)}</p>
-                      <p className="mt-2 truncate text-xs text-rose-600">{sub.rejectionReason || 'Rejected'}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <EmptyState icon={<AlertTriangle className="h-5 w-5" />} title="No custom pipeline configured" description="This campaign was created without custom stages. Candidates remain in the default screening stage." />
-          )}
-        </SectionCard>
+                          <Score value={candidate.matchScore} className="mt-1.5" />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        )
       )}
 
-      <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
+      {tab === 'details' && <JobDetails job={job} backupSlots={backupSlots} isAdmin={isAdmin} />}
+
+      <RejectDialog
+        open={!!rejecting}
+        candidate={rejecting ? candidateAlias(rejecting) : ''}
+        pending={reject.isPending}
+        onCancel={() => setRejecting(null)}
+        onConfirm={(reason) => rejecting && reject.mutate({ submissionId: rejecting.id, reason })}
+      />
+
+      <Dialog open={confirmClose} onOpenChange={setConfirmClose}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Reject candidate</DialogTitle>
-            <DialogDescription>Provide a clear reason for this decision.</DialogDescription>
+            <DialogTitle>Close this job?</DialogTitle>
+            <DialogDescription>
+              The application link stops working and no new candidates can apply. This cannot be reopened; you can still review, shortlist and reveal existing candidates.
+            </DialogDescription>
           </DialogHeader>
-          <textarea value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} className="min-h-[100px] rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-blue-500 focus:ring-3 focus:ring-blue-500/20" placeholder="Reason for rejection..." />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRejectOpen(false)}>Cancel</Button>
-            <Button variant="destructive" disabled={!rejectReason || rejectMutation.isPending} onClick={() => rejectCandidateId && rejectMutation.mutate({ subId: rejectCandidateId, reason: rejectReason })}>
-              {rejectMutation.isPending ? 'Rejecting...' : 'Reject candidate'}
-            </Button>
+            <Button onClick={() => setConfirmClose(false)}>Keep open</Button>
+            <Button variant="primary" loading={transition.isPending} onClick={() => transition.mutate('close', { onSuccess: () => toast.success(TRANSITIONS.close.done) })}>Close job</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </>
+  );
+}
 
-      {isAdmin && campaign.status === 'ARCHIVED' && (
-        <SectionCard title="Danger zone" description="Permanent deletion removes campaign records from the campaign service." className="border-rose-200" contentClassName="p-5">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div>
-              <h4 className="font-semibold text-slate-950">Delete this campaign</h4>
-              <p className="mt-1 text-sm leading-6 text-slate-500">This action is irreversible. Type the campaign title to confirm.</p>
-            </div>
-            <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-              <DialogTrigger asChild>
-                <Button variant="destructive"><ShieldAlert className="h-4 w-4" /> Delete campaign</Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle className="text-rose-700">Delete campaign permanently</DialogTitle>
-                  <DialogDescription>Type <strong>{campaign.title}</strong> to confirm deletion.</DialogDescription>
-                </DialogHeader>
-                <Input value={confirmTitle} onChange={(e) => setConfirmTitle(e.target.value)} placeholder="Type campaign title" />
-                <DialogFooter>
-                  <Button variant="outline" onClick={() => { setDeleteOpen(false); setConfirmTitle(''); }}>Cancel</Button>
-                  <Button variant="destructive" onClick={() => deleteMutation.mutate()} disabled={confirmTitle !== campaign.title || deleteMutation.isPending}>
-                    {deleteMutation.isPending ? 'Deleting...' : 'Delete permanently'}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+function JobDetails({ job, backupSlots, isAdmin }: { job: Campaign; backupSlots: number; isAdmin: boolean }) {
+  const navigate = useNavigate();
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmTitle, setConfirmTitle] = useState('');
+
+  const remove = useAction({
+    run: () => api.delete(`/campaigns/${job.id}`),
+    success: 'Job deleted.',
+    invalidate: [['campaigns']],
+    onDone: () => navigate('/jobs'),
+  });
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader title="Role" />
+        <CardBody className="space-y-5">
+          <DescriptionList
+            columns={4}
+            items={[
+              { label: 'Department', value: job.department || '—' },
+              { label: 'Employment', value: job.employmentType || '—' },
+              { label: 'Location', value: job.locationType || '—' },
+              { label: 'Shortlist size', value: `${job.totalVacancies} + ${backupSlots} backup` },
+            ]}
+          />
+          <div>
+            <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Description</h3>
+            <p className="mt-1.5 max-w-3xl whitespace-pre-wrap text-sm leading-6">{job.description || 'No description provided.'}</p>
           </div>
-        </SectionCard>
+          <div>
+            <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Required skills</h3>
+            {job.requiredSkills.length > 0 ? (
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {job.requiredSkills.map((skill) => <li key={skill}><Badge>{skill}</Badge></li>)}
+              </ul>
+            ) : (
+              <p className="mt-1.5 text-sm text-muted-foreground">None listed. Candidates are scored against the description only.</p>
+            )}
+          </div>
+        </CardBody>
+      </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader title="Application questions" description="Asked on the public application form." />
+          {job.screeningQuestions.length === 0 ? (
+            <CardBody><p className="text-sm text-muted-foreground">No additional questions.</p></CardBody>
+          ) : (
+            <ol className="divide-y">
+              {job.screeningQuestions.map((question, index) => (
+                <li key={question.id} className="flex gap-3 px-4 py-2.5 text-sm">
+                  <span className="tabular text-muted-foreground">{index + 1}.</span>
+                  <span className="flex-1">{question.questionText}</span>
+                  {!question.isRequired && <span className="text-xs text-muted-foreground">Optional</span>}
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader title="Interview plan" description="The steps your team follows after shortlisting." />
+          {job.pipelineStages.length === 0 ? (
+            <CardBody><p className="text-sm text-muted-foreground">No steps defined.</p></CardBody>
+          ) : (
+            <ol className="divide-y">
+              {[...job.pipelineStages].sort((a, b) => a.orderIndex - b.orderIndex).map((stage, index) => (
+                <li key={stage.id} className="flex gap-3 px-4 py-2.5 text-sm">
+                  <span className="tabular text-muted-foreground">{index + 1}.</span>
+                  <span>{stage.name}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+      </div>
+
+      {isAdmin && job.status === 'ARCHIVED' && (
+        <Card className="border-danger/30">
+          <CardHeader
+            title="Delete job"
+            description="Permanently removes this job and its configuration. This cannot be undone."
+            actions={<Button variant="danger-outline" onClick={() => setDeleteOpen(true)}>Delete job</Button>}
+          />
+        </Card>
       )}
+
+      <Dialog open={deleteOpen} onOpenChange={(open) => { setDeleteOpen(open); if (!open) setConfirmTitle(''); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete “{job.title}”?</DialogTitle>
+            <DialogDescription>This permanently removes the job. Type its title to confirm.</DialogDescription>
+          </DialogHeader>
+          <Field label="Job title" htmlFor="confirm-title">
+            <Input id="confirm-title" value={confirmTitle} onChange={(e) => setConfirmTitle(e.target.value)} autoComplete="off" />
+          </Field>
+          <DialogFooter>
+            <Button onClick={() => setDeleteOpen(false)}>Cancel</Button>
+            <Button variant="danger" loading={remove.isPending} disabled={confirmTitle !== job.title} onClick={() => remove.mutate()}>Delete permanently</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
