@@ -127,6 +127,11 @@ public class AuthService {
         return UserResponse.from(user);
     }
 
+    @Transactional(readOnly = true)
+    public TenantResponse getTenant(UUID tenantId) {
+        return TenantResponse.from(findTenant(tenantId));
+    }
+
     public TenantResponse updateTenant(UUID tenantId, UpdateTenantRequest request) {
         Tenant tenant = findTenant(tenantId);
         if (request.companyName() != null && !request.companyName().isBlank()) {

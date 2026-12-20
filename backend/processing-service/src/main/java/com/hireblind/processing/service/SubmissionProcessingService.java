@@ -128,21 +128,6 @@ public class SubmissionProcessingService {
         }
     }
 
-    private String generatePseudonym(UUID uuid) {
-        String[] adjectives = {
-            "Amber", "Azure", "Bronze", "Cobalt", "Copper", "Crimson", "Emerald", "Golden", 
-            "Indigo", "Jade", "Onyx", "Ruby", "Sapphire", "Silver", "Teal", "Opal", "Coral"
-        };
-        String[] nouns = {
-            "Badger", "Falcon", "Fox", "Gryphon", "Hawk", "Koala", "Lynx", "Otter", "Owl", 
-            "Panther", "Phoenix", "Puma", "Raven", "Sparrow", "Swift", "Tiger", "Stag"
-        };
-        long mostSig = (uuid != null) ? uuid.getMostSignificantBits() : UUID.randomUUID().getMostSignificantBits();
-        int adjIndex = Math.abs((int) (mostSig % adjectives.length));
-        int nounIndex = Math.abs((int) ((mostSig >> 16) % nouns.length));
-        return "Candidate " + adjectives[adjIndex] + " " + nouns[nounIndex];
-    }
-
     /**
      * Returns the campaign the LLM matched with sufficient confidence, provided it is one of
      * the message tenant's own active campaigns; otherwise {@code null} (unassigned).
@@ -192,7 +177,7 @@ public class SubmissionProcessingService {
         Submission submission = new Submission();
         submission.setTenantId(message.getTenantId());
         submission.setCampaignId(campaignId);
-        submission.setCandidateLabel(generatePseudonym(message.getId()));
+        submission.setCandidateLabel(CandidateReference.newLabel());
 
         submission.setSourceMessageId(message.getSourceMessageId());
         submission.setReceivedAt(message.getReceivedAt().toInstant());

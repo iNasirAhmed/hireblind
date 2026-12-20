@@ -1,106 +1,130 @@
-import React from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Activity, ArrowRight, Briefcase, Plus, ShieldCheck, Users } from 'lucide-react';
-import { api } from '../lib/api';
-import { Button } from '../components/ui/button';
-import { EmptyState, MetricCard, PageHeader, SectionCard, StatusBadge } from '../components/ui/page';
-import { formatDate, jobRoute, statusClasses, titleCaseStatus } from '../lib/display';
+import { Briefcase, Plus, Users } from 'lucide-react';
+import { useAuthStore } from '@/store/authStore';
+import { hasAdminPrivileges } from '@/lib/roles';
+import { useCampaigns, useSubmissionStats, useSubmissions } from '@/lib/queries';
+import { candidateAlias, candidateRoute, formatDate, jobRoute, jobStatus } from '@/lib/display';
+import { getErrorMessage } from '@/lib/errors';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
+import { Card, CardHeader, EmptyState, ErrorState, LoadingRows, PageHeader, Stat } from '@/components/ui/page';
+import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
 
-interface Campaign {
-  id: string;
-  title: string;
-  status: string;
-  createdAt: string;
-  totalVacancies: number;
-}
+const RECENT_LIMIT = 6;
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const isAdmin = hasAdminPrivileges(user?.role);
 
-  const { data: campaigns = [], isLoading: isLoadingCampaigns } = useQuery<Campaign[]>({
-    queryKey: ['campaigns'],
-    queryFn: async () => {
-      const res = await api.get('/campaigns');
-      return res.data;
-    },
-  });
+  const campaigns = useCampaigns();
+  const submissions = useSubmissions();
+  const stats = useSubmissionStats();
 
-  const { data: candidatesCount = 0, isLoading: isLoadingCandidates } = useQuery({
-    queryKey: ['dashboard-candidates-count'],
-    queryFn: async () => {
-      try {
-        const response = await api.get('/submissions');
-        return response.data.length || 0;
-      } catch {
-        return 0;
-      }
-    },
-  });
-
-  const activeCampaigns = campaigns.filter((c) => c.status === 'ACTIVE' || c.status === 'PUBLISHED').length;
-  const draftCampaigns = campaigns.filter((c) => c.status === 'DRAFT').length;
+  const jobs = campaigns.data ?? [];
+  const candidates = submissions.data ?? [];
+  const openJobs = jobs.filter((job) => job.status === 'ACTIVE');
+  const awaitingDecision = candidates.filter((c) => c.matchScore != null && (c.pipelineStage ?? 'SCREENED') === 'SCREENED').length;
+  const flagged = candidates.filter((c) => c.flaggedSuspicious).length;
+  const jobTitle = (id?: string | null) => jobs.find((job) => job.id === id)?.title;
+  const figure = (loading: boolean, failed: boolean, value: number | undefined) => (loading ? '…' : failed ? '—' : value ?? 0);
 
   return (
-    <div className="space-y-8">
+    <>
       <PageHeader
-        eyebrow="Workspace"
-        title="Dashboard"
-        description="A quick view of jobs, candidates, and review activity across your hiring workspace."
-        action={
-          <Button className="bg-slate-950 text-white hover:bg-slate-800" onClick={() => navigate('/jobs/new')}>
-            <Plus className="h-4 w-4" /> Post a job
-          </Button>
-        }
+        title={user?.fullName ? `Welcome back, ${user.fullName.split(' ')[0]}` : 'Overview'}
+        description="Where your open jobs and candidates stand right now."
+        actions={isAdmin && (
+          <Button variant="primary" onClick={() => navigate('/jobs/new')}><Plus /> New job</Button>
+        )}
       />
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <MetricCard label="Active jobs" value={isLoadingCampaigns ? '-' : activeCampaigns} detail={`${draftCampaigns} draft jobs waiting`} icon={<Activity className="h-5 w-5" />} />
-        <MetricCard label="Total candidates" value={isLoadingCandidates ? '-' : candidatesCount} detail="Across all campaigns" icon={<Users className="h-5 w-5" />} />
-        <MetricCard label="Privacy posture" value="Locked" detail="PII hidden until authorized reveal" icon={<ShieldCheck className="h-5 w-5" />} />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label="Open jobs" value={figure(campaigns.isLoading, campaigns.isError, openJobs.length)} hint={`${jobs.filter((j) => j.status === 'DRAFT').length} in draft`} />
+        <Stat label="Candidates" value={figure(stats.isLoading, stats.isError, stats.data?.TOTAL)} hint={`${stats.data?.applicationsWeekly ?? 0} in the last 7 days`} />
+        <Stat label="Awaiting a decision" value={figure(submissions.isLoading, submissions.isError, awaitingDecision)} hint="Scored, not yet shortlisted or rejected" />
+        <Stat label="Flagged for review" value={figure(submissions.isLoading, submissions.isError, flagged)} hint="Possible attempts to manipulate scoring" />
       </div>
 
-      <SectionCard
-        title="Recent jobs"
-        description="Track current campaigns and open the candidate pipeline."
-        action={campaigns.length > 0 && (
-          <Link to="/jobs" className="inline-flex items-center gap-1 text-sm font-medium text-slate-600 hover:text-slate-950">
-            View all <ArrowRight className="h-4 w-4" />
-          </Link>
-        )}
-        contentClassName="p-0"
-      >
-        {isLoadingCampaigns ? (
-          <div className="p-8 text-sm text-slate-500">Loading jobs...</div>
-        ) : campaigns.length === 0 ? (
-          <EmptyState
-            icon={<Briefcase className="h-5 w-5" />}
-            title="No jobs posted yet"
-            description="Create your first hiring campaign to start receiving anonymized applications."
-            action={<Button onClick={() => navigate('/jobs/new')} className="bg-slate-950 text-white hover:bg-slate-800"><Plus className="h-4 w-4" /> Post a job</Button>}
-          />
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {campaigns.slice(0, 5).map((campaign) => (
-              <button
-                key={campaign.id}
-                type="button"
-                onClick={() => navigate(jobRoute(campaign.id))}
-                className="flex w-full flex-col gap-3 p-5 text-left transition-colors hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div>
-                  <h3 className="font-semibold text-slate-950">{campaign.title}</h3>
-                  <p className="mt-1 text-sm text-slate-500">{formatDate(campaign.createdAt)} · {campaign.totalVacancies} vacancies</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <StatusBadge className={statusClasses(campaign.status)}>{titleCaseStatus(campaign.status)}</StatusBadge>
-                  <ArrowRight className="h-4 w-4 text-slate-400" />
-                </div>
-              </button>
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card>
+          <CardHeader title="Open jobs" actions={<Button asChild variant="link"><Link to="/jobs">All jobs</Link></Button>} />
+          {campaigns.isLoading ? (
+            <LoadingRows rows={4} />
+          ) : campaigns.isError ? (
+            <ErrorState message={getErrorMessage(campaigns.error)} onRetry={() => campaigns.refetch()} />
+          ) : openJobs.length === 0 ? (
+            <EmptyState
+              icon={<Briefcase />}
+              title="No open jobs"
+              description={isAdmin ? 'Create a job and publish it to start receiving applications.' : 'An admin has not published a job yet.'}
+              action={isAdmin && <Button variant="primary" size="sm" onClick={() => navigate('/jobs/new')}><Plus /> New job</Button>}
+            />
+          ) : (
+            <Table>
+              <THead>
+                <tr><Th>Job</Th><Th className="text-right">Candidates</Th><Th className="text-right">Vacancies</Th></tr>
+              </THead>
+              <TBody>
+                {openJobs.slice(0, RECENT_LIMIT).map((job) => (
+                  <Tr key={job.id} interactive onClick={() => navigate(jobRoute(job.id))}>
+                    <Td>
+                      <Link to={jobRoute(job.id)} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{job.title}</Link>
+                      <p className="text-xs text-muted-foreground">{job.department || 'No department'} · opened {formatDate(job.createdAt)}</p>
+                    </Td>
+                    <Td className="tabular text-right">{stats.data?.campaignStats?.[job.id] ?? 0}</Td>
+                    <Td className="tabular text-right">{job.totalVacancies}</Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader title="Recent candidates" actions={<Button asChild variant="link"><Link to="/candidates">All candidates</Link></Button>} />
+          {submissions.isLoading ? (
+            <LoadingRows rows={4} />
+          ) : submissions.isError ? (
+            <ErrorState message={getErrorMessage(submissions.error)} onRetry={() => submissions.refetch()} />
+          ) : candidates.length === 0 ? (
+            <EmptyState icon={<Users />} title="No candidates yet" description="Applications appear here as they arrive, with identities hidden." />
+          ) : (
+            <ul className="divide-y">
+              {candidates.slice(0, RECENT_LIMIT).map((candidate) => (
+                <li key={candidate.id}>
+                  <Link to={candidateRoute(candidate.id)} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50">
+                    <Avatar hidden />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{candidateAlias(candidate)}</p>
+                      <p className="truncate text-xs text-muted-foreground">{jobTitle(candidate.campaignId) || 'Not matched to a job'}</p>
+                    </div>
+                    <Score value={candidate.matchScore} />
+                    <span className="hidden sm:block"><StageBadge submission={candidate} /></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      {jobs.some((job) => job.status === 'DRAFT') && isAdmin && (
+        <Card>
+          <CardHeader title="Drafts" description="Not visible to applicants until published." />
+          <ul className="divide-y">
+            {jobs.filter((job) => job.status === 'DRAFT').slice(0, RECENT_LIMIT).map((job) => (
+              <li key={job.id}>
+                <Link to={jobRoute(job.id)} className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/50">
+                  <span className="truncate text-sm font-medium">{job.title}</span>
+                  <Badge tone={jobStatus(job.status).tone}>{jobStatus(job.status).label}</Badge>
+                </Link>
+              </li>
             ))}
-          </div>
-        )}
-      </SectionCard>
-    </div>
+          </ul>
+        </Card>
+      )}
+    </>
   );
 }

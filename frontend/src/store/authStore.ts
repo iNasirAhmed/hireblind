@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 
-interface User {
+export interface User {
   id: string;
   email: string;
   fullName?: string;
   role: string;
+  tenantId?: string;
   companyName?: string;
 }
 
@@ -13,30 +14,36 @@ interface AuthState {
   refreshToken: string | null;
   user: User | null;
   setAuth: (accessToken: string, refreshToken: string, user: User) => void;
+  /** Updates the cached profile after the user edits it, without touching the tokens. */
+  updateUser: (patch: Partial<User>) => void;
   clearAuth: () => void;
 }
 
-const getStoredUser = () => {
-  const stored = localStorage.getItem('user');
-  if (stored) {
-    try {
-      return JSON.parse(stored);
-    } catch {
-      return null;
-    }
+function storedUser(): User | null {
+  try {
+    const stored = localStorage.getItem('user');
+    return stored ? (JSON.parse(stored) as User) : null;
+  } catch {
+    return null;
   }
-  return null;
-};
+}
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   accessToken: localStorage.getItem('accessToken'),
   refreshToken: localStorage.getItem('refreshToken'),
-  user: getStoredUser(),
+  user: storedUser(),
   setAuth: (accessToken, refreshToken, user) => {
     localStorage.setItem('accessToken', accessToken);
     localStorage.setItem('refreshToken', refreshToken);
     localStorage.setItem('user', JSON.stringify(user));
     set({ accessToken, refreshToken, user });
+  },
+  updateUser: (patch) => {
+    const current = get().user;
+    if (!current) return;
+    const user = { ...current, ...patch };
+    localStorage.setItem('user', JSON.stringify(user));
+    set({ user });
   },
   clearAuth: () => {
     localStorage.removeItem('accessToken');

@@ -1,94 +1,97 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
+import { Suspense, lazy, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import AppLayout from './components/layout/AppLayout';
-import LandingPage from './pages/LandingPage';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import Dashboard from './pages/Dashboard';
-import Campaigns from './pages/Campaigns';
-import CreateCampaign from './pages/CreateCampaign';
-import CampaignDetail from './pages/CampaignDetail';
-import CandidateDetail from './pages/CandidateDetail';
-import AuditLog from './pages/AuditLog';
-import PublicApplication from './pages/PublicApplication';
-import TeamSettings from './pages/TeamSettings';
-import { useAuthStore } from './store/authStore';
+import { useAuthStore } from '@/store/authStore';
+import { hasAdminPrivileges } from '@/lib/roles';
+import { getErrorStatus } from '@/lib/errors';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { Toaster } from '@/components/ui/toast';
+import AppLayout from '@/components/layout/AppLayout';
+
+// Public pages load immediately; the signed-in app is split into per-page chunks.
+import LandingPage from '@/pages/LandingPage';
+import Login from '@/pages/Login';
+const Register = lazy(() => import('@/pages/Register'));
+const AcceptInvite = lazy(() => import('@/pages/AcceptInvite'));
+const PublicApplication = lazy(() => import('@/pages/PublicApplication'));
+const NotFound = lazy(() => import('@/pages/NotFound'));
+const Dashboard = lazy(() => import('@/pages/Dashboard'));
+const Campaigns = lazy(() => import('@/pages/Campaigns'));
+const CreateCampaign = lazy(() => import('@/pages/CreateCampaign'));
+const CampaignDetail = lazy(() => import('@/pages/CampaignDetail'));
+const Candidates = lazy(() => import('@/pages/Candidates'));
+const CandidateDetail = lazy(() => import('@/pages/CandidateDetail'));
+const TeamSettings = lazy(() => import('@/pages/TeamSettings'));
+const AuditLog = lazy(() => import('@/pages/AuditLog'));
+const Settings = lazy(() => import('@/pages/Settings'));
+const ProfileSettings = lazy(() => import('@/pages/settings/ProfileSettings'));
+const CompanySettings = lazy(() => import('@/pages/settings/CompanySettings'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: false,
       refetchOnWindowFocus: false,
+      staleTime: 15_000,
+      // Retry transient failures once; never retry "not found" or "not allowed".
+      retry: (failureCount, error) => {
+        const status = getErrorStatus(error);
+        return failureCount < 1 && (status === undefined || status >= 500);
+      },
     },
   },
 });
 
-import Settings from './pages/Settings';
-import ProfileSettings from './pages/settings/ProfileSettings';
-import CompanySettings from './pages/settings/CompanySettings';
-import Candidates from './pages/Candidates';
-import { hasAdminPrivileges } from './lib/roles';
-import AcceptInvite from './pages/AcceptInvite';
+/** Pages for owners and admins. The API enforces the same rule; this only avoids a dead end. */
+function AdminOnly({ children }: { children: ReactNode }) {
+  const role = useAuthStore((state) => state.user?.role);
+  return hasAdminPrivileges(role) ? <>{children}</> : <Navigate to="/dashboard" replace />;
+}
 
 function LegacyCampaignRedirect() {
   const { id } = useParams();
   return <Navigate to={id ? `/jobs/${id}` : '/jobs'} replace />;
 }
 
-const AdminRoute = ({ children }: { children: React.ReactNode }) => {
-  const { user } = useAuthStore();
-  const isAuthorized = hasAdminPrivileges(user?.role);
-  return isAuthorized ? <>{children}</> : <Navigate to="/dashboard" replace />;
-};
-
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const token = useAuthStore((s) => s.accessToken);
-  if (!token) return <Navigate to="/login" replace />;
-  return <>{children}</>;
+function PageFallback() {
+  return <div className="p-8 text-sm text-muted-foreground" role="status">Loading…</div>;
 }
 
-function App() {
+export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/accept-invite" element={<AcceptInvite />} />
-          <Route path="/apply/:slug" element={<PublicApplication />} />
-          <Route path="/campaigns" element={<LegacyCampaignRedirect />} />
-          <Route path="/campaigns/:id" element={<LegacyCampaignRedirect />} />
-          
-          <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/jobs" element={<Campaigns />} />
-            <Route path="/jobs/new" element={<CreateCampaign />} />
-            <Route path="/jobs/:id" element={<CampaignDetail />} />
-            <Route path="/candidates" element={<Candidates />} />
-            <Route path="/candidates/:id" element={<CandidateDetail />} />
-            <Route path="/team" element={<TeamSettings />} />
-            
-            <Route path="/settings" element={<Settings />}>
-              <Route path="profile" element={<ProfileSettings />} />
-              <Route path="company" element={<CompanySettings />} />
-              <Route path="notifications" element={<div className="p-6 text-slate-500">Notifications settings coming soon.</div>} />
-              <Route path="security" element={<div className="p-6 text-slate-500">Security settings coming soon.</div>} />
-            </Route>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <Suspense fallback={<PageFallback />}>
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route path="/accept-invite" element={<AcceptInvite />} />
+              <Route path="/apply/:slug" element={<PublicApplication />} />
+              <Route path="/campaigns" element={<LegacyCampaignRedirect />} />
+              <Route path="/campaigns/:id" element={<LegacyCampaignRedirect />} />
 
-            <Route path="/audit" element={
-              <AdminRoute>
-                <AuditLog />
-              </AdminRoute>
-            } />
-          </Route>
-          
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </QueryClientProvider>
+              <Route element={<AppLayout />}>
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/jobs" element={<Campaigns />} />
+                <Route path="/jobs/new" element={<AdminOnly><CreateCampaign /></AdminOnly>} />
+                <Route path="/jobs/:id" element={<CampaignDetail />} />
+                <Route path="/candidates" element={<Candidates />} />
+                <Route path="/candidates/:id" element={<CandidateDetail />} />
+                <Route path="/team" element={<AdminOnly><TeamSettings /></AdminOnly>} />
+                <Route path="/audit" element={<AdminOnly><AuditLog /></AdminOnly>} />
+                <Route path="/settings" element={<Settings />}>
+                  <Route path="profile" element={<ProfileSettings />} />
+                  <Route path="company" element={<AdminOnly><CompanySettings /></AdminOnly>} />
+                </Route>
+              </Route>
+
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
+        </BrowserRouter>
+        <Toaster />
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }
-
-export default App;

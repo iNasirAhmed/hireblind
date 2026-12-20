@@ -1,92 +1,120 @@
-export function jobRoute(id?: string | null) {
-  return id ? `/jobs/${id}` : '/jobs';
-}
+import type { Tone } from '@/components/ui/badge';
+import type { Submission } from './types';
 
-export function candidateRoute(id?: string | null) {
-  return id ? `/candidates/${id}` : '/candidates';
-}
+/** How raw API values are worded and coloured. Every page goes through these, so they agree. */
+
+export const jobRoute = (id?: string | null) => (id ? `/jobs/${id}` : '/jobs');
+export const candidateRoute = (id?: string | null) => (id ? `/candidates/${id}` : '/candidates');
+
+const DASH = '—';
 
 export function formatDate(value?: string | null) {
-  if (!value) return 'Not available';
+  if (!value) return DASH;
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not available';
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  if (Number.isNaN(date.getTime())) return DASH;
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function formatDateTime(value?: string | null) {
-  if (!value) return 'Not available';
+  if (!value) return DASH;
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not available';
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  if (Number.isNaN(date.getTime())) return DASH;
+  return date.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-export function titleCaseStatus(value?: string | null) {
-  if (!value) return 'Unknown';
-  return value
-    .toLowerCase()
-    .split(/[_\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
+/** "SHORTLIST_GENERATED" -> "Shortlist generated" */
+export function sentenceCase(value?: string | null) {
+  if (!value) return DASH;
+  const text = value.replace(/[_-]+/g, ' ').toLowerCase().trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function statusClasses(status?: string | null) {
-  const normalized = (status || '').toUpperCase();
-  if (['ACTIVE', 'PUBLISHED', 'SCORED', 'SHORTLISTED'].includes(normalized)) {
-    return 'border-emerald-200 bg-emerald-50 text-emerald-700';
-  }
-  if (['DRAFT', 'APPLIED', 'SCREENED', 'INVITED'].includes(normalized)) {
-    return 'border-blue-200 bg-blue-50 text-blue-700';
-  }
-  if (['REVEALED', 'CLOSED', 'PENDING'].includes(normalized)) {
-    return 'border-amber-200 bg-amber-50 text-amber-700';
-  }
-  if (['REJECTED', 'ARCHIVED', 'INACTIVE', 'FAILED'].includes(normalized)) {
-    return 'border-rose-200 bg-rose-50 text-rose-700';
-  }
-  return 'border-slate-200 bg-slate-50 text-slate-600';
+export function initialsFrom(value?: string | null, fallback = '?') {
+  const parts = (value || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return fallback;
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function scoreClasses(score?: number | null) {
-  if (score === null || score === undefined) return 'border-slate-200 bg-slate-50 text-slate-600';
-  if (score >= 85) return 'border-emerald-200 bg-emerald-50 text-emerald-700';
-  if (score >= 70) return 'border-blue-200 bg-blue-50 text-blue-700';
-  if (score >= 50) return 'border-amber-200 bg-amber-50 text-amber-700';
-  return 'border-slate-200 bg-slate-50 text-slate-600';
-}
+// ── Jobs ────────────────────────────────────────────────────────────────────
 
-type CandidateLike = {
-  id?: string;
-  candidateName?: string;
-  rawCandidateName?: string;
-  candidateLabel?: string;
+const JOB_STATUS: Record<string, { label: string; tone: Tone }> = {
+  DRAFT: { label: 'Draft', tone: 'neutral' },
+  ACTIVE: { label: 'Open', tone: 'success' },
+  CLOSED: { label: 'Closed', tone: 'warning' },
+  ARCHIVED: { label: 'Archived', tone: 'neutral' },
 };
 
-export function safeCandidateLabel(submission: CandidateLike | null | undefined, revealed = false, revealedData?: { candidateName?: string } | null) {
-  if (revealed) {
-    return revealedData?.candidateName || submission?.candidateName || submission?.rawCandidateName || submission?.candidateLabel || 'Candidate';
-  }
-  return submission?.candidateLabel || (submission?.id ? `Candidate ${String(submission.id).slice(0, 8)}` : 'Candidate');
+export const jobStatus = (status?: string | null) => JOB_STATUS[status || ''] ?? { label: sentenceCase(status), tone: 'neutral' as Tone };
+
+// ── Candidates ──────────────────────────────────────────────────────────────
+
+/** The alias shown while identity is hidden. Never falls back to a real name. */
+export function candidateAlias(submission?: Pick<Submission, 'id' | 'candidateLabel'> | null) {
+  return submission?.candidateLabel || (submission?.id ? `Candidate ${submission.id.replace(/-/g, '').slice(0, 6).toUpperCase()}` : 'Candidate');
 }
 
-export function initialsFrom(value?: string | null, fallback = 'HB') {
-  if (!value) return fallback;
-  const parts = value.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return value.trim().slice(0, 2).toUpperCase();
+export type StageKey = 'SCREENED' | 'PRIMARY' | 'BUFFER' | 'REJECTED';
+
+/** Where a candidate stands, combining pipeline stage and shortlist tier into one value. */
+export function stageKey(submission: Pick<Submission, 'pipelineStage' | 'shortlistTier'>): StageKey {
+  if (submission.pipelineStage === 'REJECTED') return 'REJECTED';
+  if (submission.pipelineStage === 'SHORTLISTED') return submission.shortlistTier === 'BUFFER' ? 'BUFFER' : 'PRIMARY';
+  return 'SCREENED';
 }
 
-export function cleanUrlLabel(value?: string | null) {
-  if (!value || value === '[REDACTED]') return 'Available after reveal';
-  return value.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+export const STAGES: Record<StageKey, { label: string; tone: Tone; description: string }> = {
+  SCREENED: { label: 'In review', tone: 'neutral', description: 'Scored and waiting for a decision' },
+  PRIMARY: { label: 'Shortlisted', tone: 'brand', description: 'Primary shortlist, one per vacancy' },
+  BUFFER: { label: 'Backup', tone: 'warning', description: 'Held in reserve behind the shortlist' },
+  REJECTED: { label: 'Rejected', tone: 'danger', description: 'Removed from consideration' },
+};
+
+const PROCESSING: Record<string, { label: string; tone: Tone }> = {
+  RECEIVED: { label: 'Received', tone: 'neutral' },
+  PROCESSING: { label: 'Processing', tone: 'neutral' },
+  COMPLETED: { label: 'Scored', tone: 'neutral' },
+  REVEALED: { label: 'Identity revealed', tone: 'warning' },
+  FAILED: { label: 'Processing failed', tone: 'danger' },
+};
+
+export const processingStatus = (status?: string | null) => PROCESSING[status || ''] ?? { label: sentenceCase(status), tone: 'neutral' as Tone };
+
+export function scoreTone(score?: number | null): Tone {
+  if (score == null) return 'neutral';
+  if (score >= 80) return 'success';
+  if (score >= 60) return 'brand';
+  if (score >= 40) return 'warning';
+  return 'neutral';
+}
+
+// ── Audit ───────────────────────────────────────────────────────────────────
+
+const AUDIT_ACTIONS: Record<string, string> = {
+  SUBMISSION_RECEIVED: 'Application received',
+  SUBMISSION_FLAGGED_SUSPICIOUS: 'Application flagged',
+  IDENTITY_REVEALED: 'Identity revealed',
+  RESUME_DOWNLOADED: 'Resume downloaded',
+  SHORTLIST_GENERATED: 'Shortlist generated',
+  CANDIDATE_SHORTLISTED_MANUAL: 'Candidate shortlisted',
+  CANDIDATE_APPROVED_TO_PRIMARY: 'Moved to shortlist',
+  BUFFER_PROMOTED_TO_PRIMARY: 'Moved to shortlist',
+  BUFFER_PROMOTED_AUTO: 'Backup moved up automatically',
+  CANDIDATE_REJECTED: 'Candidate rejected',
+};
+
+export const auditAction = (actionType: string) => AUDIT_ACTIONS[actionType] ?? sentenceCase(actionType);
+
+const AUDIT_ENTITIES: Record<string, string> = { SUBMISSION: 'Candidate', CAMPAIGN: 'Job' };
+
+export const auditEntity = (entityType: string) => AUDIT_ENTITIES[entityType] ?? sentenceCase(entityType);
+
+export function actorLabel(actorType?: string | null, actorId?: string | null) {
+  if (actorType === 'SYSTEM') return 'System';
+  return actorId || 'Unknown';
+}
+
+export function hostLabel(url?: string | null) {
+  if (!url) return DASH;
+  return url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
 }

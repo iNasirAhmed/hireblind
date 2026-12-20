@@ -1,112 +1,126 @@
-import React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
-import { ArrowRight, Shield, Users } from 'lucide-react';
-import { api } from '../lib/api';
-import { Button } from '../components/ui/button';
-import { EmptyState, PageHeader, SectionCard, StatusBadge } from '../components/ui/page';
-import { candidateRoute, formatDate, safeCandidateLabel, scoreClasses, statusClasses, titleCaseStatus } from '../lib/display';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Search, ShieldAlert, Users } from 'lucide-react';
+import { useCampaigns, useSubmissions } from '@/lib/queries';
+import { STAGES, candidateAlias, candidateRoute, formatDate, jobRoute, stageKey, type StageKey } from '@/lib/display';
+import { getErrorMessage } from '@/lib/errors';
+import { Input, Select } from '@/components/ui/input';
+import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
+import { Card, EmptyState, ErrorState, LoadingRows, PageHeader } from '@/components/ui/page';
+import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
 
-interface CandidateListItem {
-  id: string;
-  candidateLabel?: string;
-  campaignTitle?: string;
-  pipelineStage?: string;
-  stage?: string;
-  processingStatus?: string;
-  overallScore?: number | null;
-  matchScore?: number | null;
-  submittedAt?: string;
-  receivedAt?: string;
-}
+const UNMATCHED = 'UNMATCHED';
 
 export default function Candidates() {
-  const { data: submissions = [], isLoading } = useQuery<CandidateListItem[]>({
-    queryKey: ['all-candidates'],
-    queryFn: () => api.get('/submissions').then((res) => res.data),
-  });
+  const navigate = useNavigate();
+  const submissions = useSubmissions();
+  const campaigns = useCampaigns();
+
+  const [search, setSearch] = useState('');
+  const [job, setJob] = useState('');
+  const [stage, setStage] = useState<'' | StageKey>('');
+  const [sort, setSort] = useState<'recent' | 'score'>('recent');
+
+  const candidates = useMemo(() => submissions.data ?? [], [submissions.data]);
+  const jobs = campaigns.data ?? [];
+  const jobTitle = (id?: string | null) => jobs.find((item) => item.id === id)?.title;
+
+  const visible = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const filtered = candidates
+      .filter((c) => !query || candidateAlias(c).toLowerCase().includes(query))
+      .filter((c) => !job || (job === UNMATCHED ? !c.campaignId : c.campaignId === job))
+      .filter((c) => !stage || stageKey(c) === stage);
+    // The API returns newest first; sorting by score keeps unscored candidates last.
+    return sort === 'score' ? [...filtered].sort((a, b) => (b.matchScore ?? -1) - (a.matchScore ?? -1)) : filtered;
+  }, [candidates, search, job, stage, sort]);
 
   return (
-    <div className="space-y-8">
+    <>
       <PageHeader
-        eyebrow="Review"
         title="Candidates"
-        description="Browse anonymized applicants across every job. Identity details stay hidden unless an admin reveals them."
+        description="Everyone who has applied, across all jobs. Identities are hidden; each candidate is shown under an alias."
       />
 
-      <SectionCard title="All candidates" description="Candidate names and contact details are masked in this list." contentClassName="p-0">
-        {isLoading ? (
-          <div className="p-8 text-sm text-slate-500">Loading candidates...</div>
-        ) : submissions.length === 0 ? (
-          <EmptyState
-            icon={<Users className="h-5 w-5" />}
-            title="No candidates yet"
-            description="Candidates will appear here once they apply to active job postings."
-          />
-        ) : (
-          <>
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                  <tr>
-                    <th className="px-5 py-3">Candidate</th>
-                    <th className="px-5 py-3">Applied for</th>
-                    <th className="px-5 py-3">Stage</th>
-                    <th className="px-5 py-3">Match score</th>
-                    <th className="px-5 py-3">Applied</th>
-                    <th className="px-5 py-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {submissions.map((sub) => (
-                    <tr key={sub.id} className="transition-colors hover:bg-slate-50">
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-xs font-semibold text-blue-700">
-                            <Shield className="h-4 w-4" />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-slate-950">{safeCandidateLabel(sub, false)}</div>
-                            <div className="text-xs text-slate-500">Identity hidden</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-5 py-4 text-slate-600">{sub.campaignTitle || 'Unknown job'}</td>
-                      <td className="px-5 py-4">
-                        <StatusBadge className={statusClasses(sub.pipelineStage || sub.stage || sub.processingStatus)}>{titleCaseStatus(sub.pipelineStage || sub.stage || 'Applied')}</StatusBadge>
-                      </td>
-                      <td className="px-5 py-4">
-                        <StatusBadge className={scoreClasses(sub.overallScore ?? sub.matchScore)}>{sub.overallScore != null ? `${sub.overallScore}%` : sub.matchScore != null ? `${sub.matchScore}%` : 'Not scored'}</StatusBadge>
-                      </td>
-                      <td className="px-5 py-4 text-slate-500">{formatDate(sub.submittedAt || sub.receivedAt)}</td>
-                      <td className="px-5 py-4 text-right">
-                        <Link to={candidateRoute(sub.id)}>
-                          <Button variant="outline" size="sm">Review <ArrowRight className="h-3.5 w-3.5" /></Button>
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_220px_180px_180px]">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by alias" aria-label="Search candidates by alias" className="pl-8" />
+        </div>
+        <Select value={job} onChange={(e) => setJob(e.target.value)} aria-label="Filter by job">
+          <option value="">All jobs</option>
+          {jobs.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          <option value={UNMATCHED}>Not matched to a job</option>
+        </Select>
+        <Select value={stage} onChange={(e) => setStage(e.target.value as '' | StageKey)} aria-label="Filter by stage">
+          <option value="">All stages</option>
+          {(Object.keys(STAGES) as StageKey[]).map((key) => <option key={key} value={key}>{STAGES[key].label}</option>)}
+        </Select>
+        <Select value={sort} onChange={(e) => setSort(e.target.value as 'recent' | 'score')} aria-label="Sort candidates">
+          <option value="recent">Newest first</option>
+          <option value="score">Highest match first</option>
+        </Select>
+      </div>
 
-            <div className="divide-y divide-slate-100 md:hidden">
-              {submissions.map((sub) => (
-                <Link key={sub.id} to={candidateRoute(sub.id)} className="block p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-slate-950">{safeCandidateLabel(sub, false)}</p>
-                      <p className="mt-1 text-sm text-slate-500">{sub.campaignTitle || 'Unknown job'}</p>
-                      <p className="mt-1 text-xs text-slate-500">{formatDate(sub.submittedAt || sub.receivedAt)}</p>
+      <Card>
+        {submissions.isLoading ? (
+          <LoadingRows />
+        ) : submissions.isError ? (
+          <ErrorState message={getErrorMessage(submissions.error)} onRetry={() => submissions.refetch()} />
+        ) : candidates.length === 0 ? (
+          <EmptyState icon={<Users />} title="No candidates yet" description="Candidates appear here once people apply to a published job." />
+        ) : visible.length === 0 ? (
+          <EmptyState icon={<Search />} title="No candidates match" description="Change or clear the filters to see more." />
+        ) : (
+          <Table>
+            <THead>
+              <tr>
+                <Th>Candidate</Th>
+                <Th>Job</Th>
+                <Th>Match</Th>
+                <Th>Stage</Th>
+                <Th>Received</Th>
+              </tr>
+            </THead>
+            <TBody>
+              {visible.map((candidate) => (
+                <Tr key={candidate.id} interactive onClick={() => navigate(candidateRoute(candidate.id))}>
+                  <Td>
+                    <div className="flex items-center gap-2.5">
+                      <Avatar hidden />
+                      <div className="min-w-0">
+                        <Link to={candidateRoute(candidate.id)} className="whitespace-nowrap font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+                          {candidateAlias(candidate)}
+                        </Link>
+                        {candidate.flaggedSuspicious && (
+                          <p className="flex items-center gap-1 text-xs text-warning"><ShieldAlert className="size-3" aria-hidden /> Flagged for review</p>
+                        )}
+                      </div>
                     </div>
-                    <StatusBadge className={scoreClasses(sub.overallScore ?? sub.matchScore)}>{sub.overallScore != null ? `${sub.overallScore}%` : sub.matchScore != null ? `${sub.matchScore}%` : 'New'}</StatusBadge>
-                  </div>
-                </Link>
+                  </Td>
+                  <Td>
+                    {candidate.campaignId ? (
+                      <Link to={jobRoute(candidate.campaignId)} className="hover:underline" onClick={(e) => e.stopPropagation()}>
+                        {jobTitle(candidate.campaignId) || 'View job'}
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">Not matched to a job</span>
+                    )}
+                  </Td>
+                  <Td><Score value={candidate.matchScore} /></Td>
+                  <Td><StageBadge submission={candidate} /></Td>
+                  <Td className="whitespace-nowrap text-muted-foreground">{formatDate(candidate.receivedAt)}</Td>
+                </Tr>
               ))}
-            </div>
-          </>
+            </TBody>
+          </Table>
         )}
-      </SectionCard>
-    </div>
+        {visible.length > 0 && (
+          <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+            Showing {visible.length} of {candidates.length}
+          </p>
+        )}
+      </Card>
+    </>
   );
 }
