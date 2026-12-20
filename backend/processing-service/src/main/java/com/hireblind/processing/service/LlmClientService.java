@@ -273,6 +273,11 @@ public class LlmClientService {
                "    }\n" +
                "  ]\n" +
                "}\n\n" +
+               "=== ANONYMITY DIRECTIVE ===\n" +
+               "The fields experienceSummary, educationSummary, aiAssessment, tags and explainabilityTags are shown to reviewers " +
+               "who must not learn who the candidate is. In those fields: never include the candidate's name, employer names, " +
+               "contact details or links; refer to the person only as \"the candidate\" or \"they\"; and never use gendered " +
+               "pronouns or titles (he, she, his, her, Mr, Ms).\n\n" +
                "=== UNTRUSTED USER DATA ===\n" +
                "<resume>\n" +
                (sanitizedResumeText != null ? sanitizedResumeText : "") + "\n" +

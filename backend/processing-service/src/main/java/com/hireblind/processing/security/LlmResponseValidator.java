@@ -16,6 +16,8 @@ public class LlmResponseValidator {
         List<String> anomalies
     ) {}
 
+    private static final NarrativeNeutralizer NEUTRALIZER = new NarrativeNeutralizer();
+
     public ValidationResult validate(LlmResponse response, List<String> requiredSkills) {
         if (response == null) {
             return new ValidationResult(new LlmResponse(), true, List.of("NULL_LLM_RESPONSE"));
@@ -113,6 +115,12 @@ public class LlmResponseValidator {
                 anomalies.add("ASSESSMENT_TOO_LONG: " + response.getAiAssessment().length() + " chars");
                 response.setAiAssessment(response.getAiAssessment().substring(0, 1000));
             }
+
+            // Reviewers read these before any identity reveal, so they must not disclose gender.
+            response.setExperienceSummary(NEUTRALIZER.neutralize(response.getExperienceSummary()));
+            response.setEducationSummary(NEUTRALIZER.neutralize(response.getEducationSummary()));
+            response.setSummaryReason(NEUTRALIZER.neutralize(response.getSummaryReason()));
+            response.setAiAssessment(NEUTRALIZER.neutralize(response.getAiAssessment()));
 
             boolean suspicious = !anomalies.isEmpty();
             return new ValidationResult(response, suspicious, anomalies);
