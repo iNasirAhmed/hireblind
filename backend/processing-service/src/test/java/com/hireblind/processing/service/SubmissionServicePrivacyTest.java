@@ -11,6 +11,7 @@ import com.hireblind.processing.repository.CandidateNoteRepository;
 import com.hireblind.processing.repository.ScoringResultRepository;
 import com.hireblind.processing.repository.SubmissionRepository;
 import com.hireblind.processing.security.AuthenticatedUser;
+import com.hireblind.processing.security.NarrativeNeutralizer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,6 +63,7 @@ class SubmissionServicePrivacyTest {
                 campaignClient,
                 auditClient,
                 new ResumeStorage(storageDir.toString()),
+                new NarrativeNeutralizer(),
                 new ObjectMapper());
     }
 
@@ -190,7 +192,7 @@ class SubmissionServicePrivacyTest {
         submission.setId(UUID.randomUUID());
         submission.setTenantId(TENANT);
         submission.setCampaignId(UUID.randomUUID());
-        submission.setCandidateLabel("Candidate Azure Falcon");
+        submission.setCandidateLabel("Candidate 7F3K9Q");
         submission.setReceivedAt(Instant.now());
         submission.setProcessingStatus(status);
         submission.setRawCandidateName("Alex Candidate");

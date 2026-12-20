@@ -20,6 +20,7 @@ import com.hireblind.processing.repository.CandidateNoteRepository;
 import com.hireblind.processing.repository.ScoringResultRepository;
 import com.hireblind.processing.repository.SubmissionRepository;
 import com.hireblind.processing.security.AuthenticatedUser;
+import com.hireblind.processing.security.NarrativeNeutralizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.FileSystemResource;
@@ -66,6 +67,8 @@ public class SubmissionService {
     private final CampaignClient campaignClient;
     private final AuditClient auditClient;
     private final ResumeStorage resumeStorage;
+    /** Applied on read as well as on write, so summaries stored before the rule existed are covered. */
+    private final NarrativeNeutralizer neutralizer;
     private final ObjectMapper objectMapper;
 
     public record ResumeDownload(Resource resource, HttpHeaders headers, MediaType mediaType) {}
@@ -77,6 +80,7 @@ public class SubmissionService {
                              CampaignClient campaignClient,
                              AuditClient auditClient,
                              ResumeStorage resumeStorage,
+                             NarrativeNeutralizer neutralizer,
                              ObjectMapper objectMapper) {
         this.submissionRepository = submissionRepository;
         this.profileRepository = profileRepository;
@@ -85,6 +89,7 @@ public class SubmissionService {
         this.campaignClient = campaignClient;
         this.auditClient = auditClient;
         this.resumeStorage = resumeStorage;
+        this.neutralizer = neutralizer;
         this.objectMapper = objectMapper;
     }
 
@@ -129,9 +134,10 @@ public class SubmissionService {
         AnonymizedProfile profile = profileRepository.findBySubmissionId(submissionId)
                 .orElseThrow(() -> new NoSuchElementException("Profile not found for submission: " + submissionId));
         return new AnonymizedProfileResponse(
-                profile.getId(), profile.getSubmissionId(), profile.getNormalizedResumeText(),
+                profile.getId(), profile.getSubmissionId(), neutralizer.neutralize(profile.getNormalizedResumeText()),
                 readJson(profile.getExtractedSkillsJson(), STRING_LIST, List.of()),
-                profile.getExperienceSummary(), profile.getEducationSummaryRedacted(),
+                neutralizer.neutralize(profile.getExperienceSummary()),
+                neutralizer.neutralize(profile.getEducationSummaryRedacted()),
                 readJson(profile.getPiiRedactionSummaryJson(), JSON_OBJECT, Map.of()),
                 profile.getConfidenceScore(), profile.getCreatedAt());
     }
@@ -147,7 +153,7 @@ public class SubmissionService {
                 readJson(score.getExplainabilityTagsJson(), STRING_LIST, List.of()),
                 readJson(score.getMatchedSkillsJson(), STRING_LIST, List.of()),
                 readJson(score.getMissingSkillsJson(), STRING_LIST, List.of()),
-                score.getExperienceYearsMatch(), score.getSummaryReason(),
+                score.getExperienceYearsMatch(), neutralizer.neutralize(score.getSummaryReason()),
                 score.getLlmModelName(), score.getCreatedAt());
     }
 
@@ -217,7 +223,7 @@ public class SubmissionService {
         sub.setPhone(request.candidatePhone());
         // An external link supplied by the applicant. It is never treated as a server file path.
         sub.setResumeUrl(request.resumeUrl().trim());
-        sub.setCandidateLabel("Candidate-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT));
+        sub.setCandidateLabel(CandidateReference.newLabel());
         sub.setProcessingStatus(ProcessingStatus.RECEIVED);
 
         if (request.answers() != null) {
