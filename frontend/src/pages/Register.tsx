@@ -7,6 +7,7 @@ import { GOOGLE_SIGN_IN_ENABLED } from '@/lib/google';
 import { getErrorMessage } from '@/lib/errors';
 import { useAuthStore } from '@/store/authStore';
 import { Button } from '@/components/ui/button';
+import { Form } from '@/components/ui/form';
 import { Field, Input } from '@/components/ui/input';
 import { AuthLayout, Divider, FormError, GoogleButton } from '@/components/auth/AuthLayout';
 
@@ -83,11 +84,12 @@ export default function Register() {
 
   return (
     <AuthLayout
+      scene="register"
       title="Create your workspace"
       description={googleCredential ? 'Your Google account is verified. Add your company to finish.' : 'Set up HireBlind for your company. You become the workspace owner.'}
       footer={<>Already have a workspace? <Link to="/login" className="font-medium text-brand hover:underline">Sign in</Link></>}
     >
-      <form onSubmit={register} className="space-y-4">
+      <Form onSubmit={register} className="space-y-4">
         <FormError message={error} />
         <Field label="Company name" htmlFor="companyName" required>
           <Input id="companyName" value={companyName} onChange={(e) => setCompanyName(e.target.value)} maxLength={255} autoComplete="organization" required autoFocus />
@@ -110,7 +112,7 @@ export default function Register() {
             <GoogleButton label="Sign up with Google" onClick={() => continueWithGoogle()} disabled={loading} />
           </>
         )}
-      </form>
+      </Form>
     </AuthLayout>
   );
 }

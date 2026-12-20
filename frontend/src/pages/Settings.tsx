@@ -20,15 +20,15 @@ export default function Settings() {
   return (
     <>
       <PageHeader title="Settings" />
-      <nav aria-label="Settings sections" className="flex gap-5 border-b">
+      <nav aria-label="Settings sections" className="flex gap-1">
         {sections.map((section) => (
           <NavLink
             key={section.to}
             to={section.to}
             className={({ isActive }) =>
               cn(
-                '-mb-px border-b-2 px-0.5 pb-2.5 pt-1 text-sm font-medium transition-colors',
-                isActive ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
+                'flex h-8 items-center rounded-full px-3.5 text-sm font-medium transition-colors',
+                isActive ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-background hover:text-foreground'
               )
             }
           >

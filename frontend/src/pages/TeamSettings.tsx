@@ -10,6 +10,7 @@ import type { TeamMember } from '@/lib/types';
 import type { Tone } from '@/components/ui/badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Form } from '@/components/ui/form';
 import { Field, Input, Select } from '@/components/ui/input';
 import { Avatar } from '@/components/ui/candidate';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -115,7 +116,7 @@ export default function TeamSettings() {
 
       <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
         <DialogContent>
-          <form onSubmit={submit} className="contents">
+          <Form onSubmit={submit} className="contents">
             <DialogHeader>
               <DialogTitle>Invite a team member</DialogTitle>
               <DialogDescription>You will get a link to share with them. They choose their own password.</DialogDescription>
@@ -135,7 +136,7 @@ export default function TeamSettings() {
               <Button type="button" onClick={() => setInviteOpen(false)}>Cancel</Button>
               <Button type="submit" variant="primary" loading={invite.isPending} disabled={!email.trim()}>Create invitation</Button>
             </DialogFooter>
-          </form>
+          </Form>
         </DialogContent>
       </Dialog>
 

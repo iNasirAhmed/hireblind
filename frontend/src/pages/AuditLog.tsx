@@ -83,7 +83,7 @@ export default function AuditLog() {
                 })}
               </TBody>
             </Table>
-            <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+            <p className="border-t py-3 text-xs text-muted-foreground">
               Showing {visible.length} of {all.length}{all.length >= LIMIT ? ` most recent (limit ${LIMIT})` : ''}
             </p>
           </>

@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { getErrorMessage } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
+import { Form } from '@/components/ui/form';
 import { Field, Input } from '@/components/ui/input';
 import { AuthLayout, FormError } from '@/components/auth/AuthLayout';
 
@@ -40,11 +41,11 @@ export default function AcceptInvite() {
   };
 
   return (
-    <AuthLayout title="Join your team" description="Choose a password to activate your account.">
+    <AuthLayout scene="invite" title="Join your team" description="Choose a password to activate your account.">
       {!token ? (
         <FormError message="This link is missing its invitation token. Ask your admin to send the invitation again." />
       ) : (
-        <form onSubmit={submit} className="space-y-4">
+        <Form onSubmit={submit} className="space-y-4">
           <FormError message={error} />
           <Field label="Password" htmlFor="password" required hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}>
             <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
@@ -53,7 +54,7 @@ export default function AcceptInvite() {
             <Input id="confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
           </Field>
           <Button type="submit" variant="primary" className="w-full" loading={loading}>Activate account</Button>
-        </form>
+        </Form>
       )}
     </AuthLayout>
   );

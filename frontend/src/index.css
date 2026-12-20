@@ -48,6 +48,48 @@
     --destructive-foreground: 0 0% 100%;
 
     --radius: 0.375rem;
+    color-scheme: light;
+  }
+
+  /*
+   * Dark theme. The same roles, re-valued: the canvas is near-black with a little warmth,
+   * panels sit one step lighter, and the primary action inverts to light-on-dark.
+   */
+  .dark {
+    --background: 220 7% 12%;
+    --card: 220 8% 8.5%;
+    --popover: 220 7% 13%;
+    --muted: 220 6% 16%;
+    --secondary: 220 6% 16%;
+    --accent: 220 6% 16%;
+
+    --foreground: 40 12% 92%;
+    --card-foreground: 40 12% 92%;
+    --popover-foreground: 40 12% 92%;
+    --muted-foreground: 220 6% 62%;
+    --secondary-foreground: 40 12% 92%;
+    --accent-foreground: 40 12% 92%;
+
+    --border: 220 6% 18%;
+    --input: 220 6% 26%;
+
+    --primary: 40 12% 92%;
+    --primary-foreground: 220 8% 8.5%;
+    --brand: 238 90% 78%;
+    --brand-foreground: 220 8% 8.5%;
+    --brand-subtle: 240 32% 20%;
+    --ring: 238 90% 78%;
+
+    --success: 152 48% 58%;
+    --success-subtle: 152 30% 14%;
+    --warning: 36 82% 62%;
+    --warning-subtle: 36 40% 14%;
+    --danger: 2 80% 70%;
+    --danger-subtle: 2 40% 16%;
+    --destructive: 2 80% 70%;
+    --destructive-foreground: 220 8% 8.5%;
+
+    color-scheme: dark;
   }
 
   * {
@@ -67,6 +109,11 @@
 
   h1, h2, h3, h4 {
     @apply font-semibold tracking-tight text-foreground;
+  }
+
+  /* One icon weight across the product: lighter than the library default. */
+  .lucide {
+    stroke-width: 1.6;
   }
 
   /* Numbers in tables and metrics line up. */

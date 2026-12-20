@@ -1,11 +1,14 @@
 import { cn } from '@/lib/utils';
 
-/** The HireBlind mark: the same "H" used for the favicon. */
+/**
+ * The HireBlind mark: a person, and a bar across where their face would be. It is one figure
+ * from the product illustration, and the same drawing is used for the favicon.
+ */
 export function BrandMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 64 64" className={cn('size-7 shrink-0', className)} role="img" aria-label="HireBlind">
-      <rect width="64" height="64" rx="14" className="fill-foreground" />
-      <path className="fill-background" d="M18 16h8v12h12V16h8v32h-8V35H26v13h-8z" />
+      <circle cx="32" cy="32" r="23" fill="#4A56D6" />
+      <rect x="2" y="24" width="60" height="16" rx="8" className="fill-foreground" />
     </svg>
   );
 }

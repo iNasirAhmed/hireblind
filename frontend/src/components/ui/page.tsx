@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, ChevronRight } from 'lucide-react';
 import { Button } from './button';
+import { usePageTitle } from '@/lib/usePageTitle';
 import { cn } from '@/lib/utils';
 
 export interface Crumb {
@@ -16,13 +17,17 @@ export function PageHeader({
   crumbs,
   meta,
   actions,
+  tabTitle,
 }: {
+  /** Browser tab title. Defaults to `title` when that is plain text. */
+  tabTitle?: string;
   title: ReactNode;
   description?: ReactNode;
   crumbs?: Crumb[];
   meta?: ReactNode;
   actions?: ReactNode;
 }) {
+  usePageTitle(tabTitle ?? (typeof title === 'string' ? title : undefined));
   return (
     <header className="space-y-3">
       {crumbs && crumbs.length > 0 && (
@@ -41,7 +46,7 @@ export function PageHeader({
       )}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1.5">
-          <h1 className="text-2xl">{title}</h1>
+          <h1 className="font-serif text-3xl font-normal">{title}</h1>
           {description && <p className="max-w-2xl text-sm text-muted-foreground">{description}</p>}
           {meta && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5 text-sm text-muted-foreground">{meta}</div>}
         </div>
@@ -51,9 +56,12 @@ export function PageHeader({
   );
 }
 
-/** A bordered surface. Flat by design: hierarchy comes from spacing and type, not shadows. */
+/**
+ * A section of a page. It has no box: a heading, a hairline under it, and the content.
+ * Hierarchy comes from spacing and type, the way it does in a well-set document.
+ */
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cn('rounded-lg border bg-card', className)}>{children}</section>;
+  return <section className={cn('min-w-0', className)}>{children}</section>;
 }
 
 export function CardHeader({
@@ -66,9 +74,9 @@ export function CardHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        <h2 className="text-base">{title}</h2>
+        <h2 className="text-md">{title}</h2>
         {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -77,15 +85,15 @@ export function CardHeader({
 }
 
 export function CardBody({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn('p-4', className)}>{children}</div>;
+  return <div className={cn('pt-5', className)}>{children}</div>;
 }
 
 /** A single figure with its label. Only for numbers that come from real data. */
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="rounded-lg border bg-card px-4 py-3">
+    <div className="border-t pt-4">
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="tabular mt-1 text-2xl font-semibold tracking-tight">{value}</p>
+      <p className="tabular mt-2 font-serif text-4xl tracking-tight">{value}</p>
       {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
@@ -162,7 +170,7 @@ export function Callout({
   action?: ReactNode;
 }) {
   const tones = {
-    neutral: 'border-border bg-muted/60',
+    neutral: 'border-transparent bg-background',
     brand: 'border-brand/20 bg-brand-subtle',
     warning: 'border-warning/30 bg-warning-subtle',
     danger: 'border-danger/25 bg-danger-subtle',
@@ -195,11 +203,11 @@ export function DescriptionList({
 }) {
   const cols = { 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-2 lg:grid-cols-4' };
   return (
-    <dl className={cn('grid gap-x-6 gap-y-4', cols[columns])}>
+    <dl className={cn('grid gap-x-8 gap-y-5', cols[columns])}>
       {items.map((item) => (
         <div key={item.label} className="flex min-w-0 gap-3">
           {item.icon && (
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:size-4" aria-hidden>
+            <span className="mt-0.5 shrink-0 text-muted-foreground [&_svg]:size-4" aria-hidden>
               {item.icon}
             </span>
           )}

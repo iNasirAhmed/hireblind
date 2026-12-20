@@ -3,9 +3,12 @@ const token = (name) => `hsl(var(--${name}))`;
 
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
+  darkMode: 'class',
   theme: {
     fontFamily: {
       sans: ['"Geist Variable"', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
+      // Display face for marketing headlines only; the application itself is set in the sans.
+      serif: ['"Newsreader Variable"', 'Georgia', 'serif'],
       mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
     },
     extend: {
@@ -21,6 +24,7 @@ export default {
         '3xl': ['30px', { lineHeight: '38px' }],
         '4xl': ['38px', { lineHeight: '46px' }],
         '5xl': ['48px', { lineHeight: '54px' }],
+        '6xl': ['60px', { lineHeight: '64px' }],
       },
       borderRadius: {
         lg: 'calc(var(--radius) + 2px)',
@@ -44,6 +48,15 @@ export default {
         border: token('border'),
         input: token('input'),
         ring: token('ring'),
+      },
+      // Floating surfaces arrive quickly and quietly. Reduced-motion users get none (see index.css).
+      keyframes: {
+        pop: { from: { opacity: '0', transform: 'translateY(4px) scale(0.98)' }, to: { opacity: '1', transform: 'none' } },
+        fade: { from: { opacity: '0' }, to: { opacity: '1' } },
+      },
+      animation: {
+        pop: 'pop 140ms cubic-bezier(0.16, 1, 0.3, 1)',
+        fade: 'fade 140ms ease-out',
       },
       boxShadow: {
         // One elevation for floating surfaces; cards are flat with a border.

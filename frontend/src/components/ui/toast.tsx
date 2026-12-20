@@ -32,7 +32,7 @@ export function Toaster() {
           key={item.id}
           onOpenChange={(open) => !open && dismiss(item.id)}
           className={cn(
-            'flex items-start gap-2.5 rounded-lg border bg-card p-3 shadow-overlay',
+            'flex animate-pop items-start gap-2.5 rounded-lg border bg-popover p-3 shadow-overlay',
             item.kind === 'error' && 'border-danger/30'
           )}
         >

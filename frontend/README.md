@@ -13,12 +13,23 @@ npm run lint
 
 | Path | Contents |
 |---|---|
-| `src/index.css`, `tailwind.config.js` | Design tokens (colour, type scale, radius). Pages use semantic names such as `bg-card`, `text-muted-foreground`, `text-danger`; never raw palette colours. |
-| `src/components/ui/` | Shared building blocks: button, badge, form fields, dialog, table, tabs, toast, page header, card, empty/loading/error states. |
-| `src/components/layout/` | The signed-in application shell (sidebar and navigation). |
+| `src/index.css`, `tailwind.config.js` | Design tokens for the light and dark themes (colour, type scale, radius, motion). Pages use semantic names such as `bg-card`, `text-muted-foreground`, `text-danger`; never raw palette colours. |
+| `src/components/ui/` | Shared building blocks: button, badge, form and fields, dropdown, dialog, table, tabs, toast, page header, sections, empty/loading/error states, theme switch, brand mark. |
+| `src/components/illustrations/` | The illustration family. Every scene is built from the two shapes in the logo: a circle (a person) and a bar across it. |
+| `src/components/layout/` | The signed-in application shell (sidebar, navigation, account menu). |
 | `src/components/auth/`, `src/components/hiring/` | Pieces shared by the sign-in pages and by the job and candidate pages. |
-| `src/lib/` | API client, data hooks (`queries.ts`), action hook with feedback (`useAction.ts`), display rules for statuses and scores (`display.ts`), roles, types. |
+| `src/lib/` | API client, data hooks (`queries.ts`), action hook with feedback (`useAction.ts`), form validation messages (`formErrors.ts`), theme (`theme.ts`), display rules for statuses and scores (`display.ts`), roles, types. |
 | `src/pages/` | One file per route. Signed-in pages are loaded on demand. |
+
+## Design language
+
+* White canvas, off-white panels, hairlines in place of boxes. A page reads as a document:
+  a heading, a rule under it, then content.
+* Headlines and large figures are set in Newsreader (serif); everything else in Geist.
+* Buttons, badges and tabs are pills. One icon weight throughout.
+* Colour is reserved for the illustrations and for status. The illustration colours are not
+  tokens and are not used anywhere else.
+* Dark mode re-values the same tokens; the choice (light, dark or system) is remembered.
 
 ## Conventions
 
@@ -26,6 +37,8 @@ npm run lint
 * Every action gives feedback through a toast and refreshes the data it changed.
 * Candidate identity is never shown unless the API returns it, which it only does for an
   owner or admin after a reveal.
+* Forms use `<Form>`: the rules stay on the inputs (`required`, `type`, `minLength`), and the
+  messages appear under the fields in our own wording instead of browser bubbles.
 * Role checks in the UI only hide controls; the API enforces the same rules.
 
 Google sign-in is shown only when `VITE_GOOGLE_CLIENT_ID` is set (see `.env.example`).

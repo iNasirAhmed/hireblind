@@ -7,6 +7,7 @@ import { GOOGLE_SIGN_IN_ENABLED } from '@/lib/google';
 import { getErrorMessage } from '@/lib/errors';
 import { useAuthStore } from '@/store/authStore';
 import { Button } from '@/components/ui/button';
+import { Form } from '@/components/ui/form';
 import { Field, Input } from '@/components/ui/input';
 import { AuthLayout, Divider, FormError, GoogleButton } from '@/components/auth/AuthLayout';
 
@@ -66,11 +67,12 @@ export default function Login() {
 
   return (
     <AuthLayout
+      scene="signIn"
       title="Sign in"
       description="Welcome back. Sign in to your hiring workspace."
       footer={<>New to HireBlind? <Link to="/register" className="font-medium text-brand hover:underline">Create a workspace</Link></>}
     >
-      <form onSubmit={signIn} className="space-y-4">
+      <Form onSubmit={signIn} className="space-y-4">
         {invitationAccepted && !error && (
           <p role="status" className="rounded-md border border-success/25 bg-success-subtle px-3 py-2 text-sm text-success">
             Your account is active. Sign in with the password you just chose.
@@ -90,7 +92,7 @@ export default function Login() {
             <GoogleButton label="Continue with Google" onClick={() => signInWithGoogle()} disabled={loading} />
           </>
         )}
-      </form>
+      </Form>
     </AuthLayout>
   );
 }
