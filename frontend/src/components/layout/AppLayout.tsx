@@ -61,7 +61,7 @@ export default function AppLayout() {
       <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
         {groups.map((group) => (
           <div key={group.heading}>
-            <p className="px-2.5 pb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.heading}</p>
+            <p className="px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">{group.heading}</p>
             <ul className="space-y-0.5">
               {group.items.map((item) => (
                 <li key={item.to}>

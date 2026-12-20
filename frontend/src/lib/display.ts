@@ -51,7 +51,7 @@ export const jobStatus = (status?: string | null) => JOB_STATUS[status || ''] ??
 
 /** The alias shown while identity is hidden. Never falls back to a real name. */
 export function candidateAlias(submission?: Pick<Submission, 'id' | 'candidateLabel'> | null) {
-  return submission?.candidateLabel || (submission?.id ? `Candidate ${submission.id.slice(0, 8)}` : 'Candidate');
+  return submission?.candidateLabel || (submission?.id ? `Candidate ${submission.id.replace(/-/g, '').slice(0, 6).toUpperCase()}` : 'Candidate');
 }
 
 export type StageKey = 'SCREENED' | 'PRIMARY' | 'BUFFER' | 'REJECTED';

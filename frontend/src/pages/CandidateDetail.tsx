@@ -15,7 +15,8 @@ import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/input';
 import { Avatar, StageBadge } from '@/components/ui/candidate';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, PageHeader, Skeleton } from '@/components/ui/page';
+import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, PageHeader, Skeleton, SubHeading } from '@/components/ui/page';
+import { PlatformIcon } from '@/components/ui/platform-icon';
 import { toast } from '@/components/ui/toast';
 import { RejectDialog } from '@/components/hiring/RejectDialog';
 import { cn } from '@/lib/utils';
@@ -188,19 +189,19 @@ export default function CandidateDetail() {
               <DescriptionList
                 columns={3}
                 items={[
-                  { label: 'Experience', value: candidate.yearsOfExperience != null ? `${candidate.yearsOfExperience} years` : '—' },
+                  { label: 'Years of experience', value: candidate.yearsOfExperience != null ? `${candidate.yearsOfExperience} ${candidate.yearsOfExperience === 1 ? 'year' : 'years'}` : '—' },
                   { label: 'Current role', value: candidate.currentJobRole || '—' },
                   { label: 'Current employer', value: revealed ? candidate.currentCompany || '—' : <Hidden /> },
                 ]}
               />
               <div>
-                <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Experience</h3>
+                <SubHeading>Professional summary</SubHeading>
                 {profile.isLoading ? <Skeleton className="mt-2 h-20 w-full" /> : (
                   <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6">{profile.data?.experienceSummary || 'No summary available.'}</p>
                 )}
               </div>
               <div>
-                <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Education</h3>
+                <SubHeading>Education</SubHeading>
                 {profile.isLoading ? <Skeleton className="mt-2 h-10 w-full" /> : (
                   <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6">{profile.data?.educationSummaryRedacted || 'No summary available.'}</p>
                 )}
@@ -216,7 +217,10 @@ export default function CandidateDetail() {
                   const locked = !revealed || link.url === '[REDACTED]';
                   return (
                     <li key={`${link.platform}-${index}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                      <span className="font-medium">{link.platform}</span>
+                      <span className="flex items-center gap-2.5 font-medium">
+                        <PlatformIcon platform={link.platform} />
+                        {link.platform}
+                      </span>
                       {locked ? (
                         <Hidden />
                       ) : (
@@ -407,7 +411,7 @@ function Hidden() {
 function SkillList({ title, skills, matched = false }: { title: string; skills?: string[]; matched?: boolean }) {
   return (
     <div>
-      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title} skills</h3>
+      <SubHeading>{title} skills</SubHeading>
       {skills && skills.length > 0 ? (
         <ul className="mt-1.5 space-y-1">
           {skills.map((skill) => (

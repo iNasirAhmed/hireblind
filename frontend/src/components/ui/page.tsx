@@ -182,17 +182,38 @@ export function Callout({
   );
 }
 
-/** Label and value pairs laid out in a responsive grid. */
-export function DescriptionList({ items, columns = 2 }: { items: Array<{ label: string; value: ReactNode }>; columns?: 2 | 3 | 4 }) {
+/**
+ * Label and value pairs laid out in a responsive grid. The label is quiet and the value
+ * carries the weight, so the eye lands on the information rather than its caption.
+ */
+export function DescriptionList({
+  items,
+  columns = 2,
+}: {
+  items: Array<{ label: string; value: ReactNode; icon?: ReactNode }>;
+  columns?: 2 | 3 | 4;
+}) {
   const cols = { 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-2 lg:grid-cols-4' };
   return (
     <dl className={cn('grid gap-x-6 gap-y-4', cols[columns])}>
       {items.map((item) => (
-        <div key={item.label} className="min-w-0">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.label}</dt>
-          <dd className="mt-1 text-sm text-foreground">{item.value}</dd>
+        <div key={item.label} className="flex min-w-0 gap-3">
+          {item.icon && (
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:size-4" aria-hidden>
+              {item.icon}
+            </span>
+          )}
+          <div className="min-w-0">
+            <dt className="text-sm text-muted-foreground">{item.label}</dt>
+            <dd className="text-base font-medium text-foreground">{item.value}</dd>
+          </div>
         </div>
       ))}
     </dl>
   );
+}
+
+/** Heading for a block of content inside a card. */
+export function SubHeading({ children }: { children: ReactNode }) {
+  return <h3 className="text-sm font-semibold text-foreground">{children}</h3>;
 }

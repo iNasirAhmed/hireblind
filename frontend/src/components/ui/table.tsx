@@ -18,7 +18,7 @@ export function Th({ className, ...props }: ComponentProps<'th'>) {
   return (
     <th
       scope="col"
-      className={cn('whitespace-nowrap px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground', className)}
+      className={cn('whitespace-nowrap px-4 py-2.5 text-xs font-medium text-muted-foreground', className)}
       {...props}
     />
   );

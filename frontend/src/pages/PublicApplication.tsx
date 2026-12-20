@@ -121,7 +121,7 @@ export default function PublicApplication() {
             {data.description && <p className="whitespace-pre-wrap text-sm leading-6">{data.description}</p>}
             {data.requiredSkills && data.requiredSkills.length > 0 && (
               <div>
-                <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Skills we are looking for</h2>
+                <h2 className="text-sm font-semibold">Skills we are looking for</h2>
                 <ul className="mt-2 flex flex-wrap gap-1.5">
                   {data.requiredSkills.map((skill) => <li key={skill}><Badge>{skill}</Badge></li>)}
                 </ul>

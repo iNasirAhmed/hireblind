@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Copy, ExternalLink, ShieldAlert, Users } from 'lucide-react';
+import { Briefcase, Building2, ExternalLink, Link2, ListChecks, MapPin, ShieldAlert, Users } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { canDecide, hasAdminPrivileges } from '@/lib/roles';
@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input, Field } from '@/components/ui/input';
 import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, LoadingRows, PageHeader, Skeleton } from '@/components/ui/page';
+import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, LoadingRows, PageHeader, Skeleton, SubHeading } from '@/components/ui/page';
 import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
 import { Tabs } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
@@ -147,36 +147,30 @@ export default function CampaignDetail() {
             <span>Created {formatDate(job.createdAt)}</span>
           </>
         }
-        actions={isAdmin && (
+        actions={
           <>
-            {job.status === 'DRAFT' && (
+            {applicationUrl && (
+              <>
+                <Button onClick={copyLink} title={applicationUrl}><Link2 /> Copy application link</Button>
+                <Button asChild size="icon" className="size-9" title="Open the application page">
+                  <a href={applicationUrl} target="_blank" rel="noreferrer" aria-label="Open the application page"><ExternalLink /></a>
+                </Button>
+              </>
+            )}
+            {isAdmin && job.status === 'DRAFT' && (
               <Button variant="primary" loading={transition.isPending} onClick={() => transition.mutate('activate', { onSuccess: () => toast.success(TRANSITIONS.activate.done) })}>Publish job</Button>
             )}
-            {job.status === 'ACTIVE' && <Button onClick={() => setConfirmClose(true)}>Close job</Button>}
-            {job.status === 'CLOSED' && (
+            {isAdmin && job.status === 'ACTIVE' && <Button onClick={() => setConfirmClose(true)}>Close job</Button>}
+            {isAdmin && job.status === 'CLOSED' && (
               <Button loading={transition.isPending} onClick={() => transition.mutate('archive', { onSuccess: () => toast.success(TRANSITIONS.archive.done) })}>Archive</Button>
             )}
           </>
-        )}
+        }
       />
 
       {job.status === 'DRAFT' && (
         <Callout tone="neutral" title="This job is a draft">
           Applicants cannot see it yet. {isAdmin ? 'Publish it to get an application link.' : 'An admin needs to publish it.'}
-        </Callout>
-      )}
-      {applicationUrl && (
-        <Callout
-          tone="brand"
-          title="Application link"
-          action={
-            <div className="flex gap-2">
-              <Button size="sm" onClick={copyLink}><Copy /> Copy</Button>
-              <Button size="sm" asChild><a href={applicationUrl} target="_blank" rel="noreferrer"><ExternalLink /> Open</a></Button>
-            </div>
-          }
-        >
-          <span className="break-all font-mono text-xs">{applicationUrl}</span>
         </Callout>
       )}
 
@@ -208,7 +202,7 @@ export default function CampaignDetail() {
             <EmptyState
               icon={<Users />}
               title="No candidates yet"
-              description={job.status === 'ACTIVE' ? 'Share the application link above. Candidates appear here as they apply.' : 'Candidates appear here once the job is published and people apply.'}
+              description={job.status === 'ACTIVE' ? 'Copy the application link and share it. Candidates appear here as they apply.' : 'Candidates appear here once the job is published and people apply.'}
             />
           ) : (
             <Table>
@@ -342,18 +336,18 @@ function JobDetails({ job, backupSlots, isAdmin }: { job: Campaign; backupSlots:
           <DescriptionList
             columns={4}
             items={[
-              { label: 'Department', value: job.department || '—' },
-              { label: 'Employment', value: job.employmentType || '—' },
-              { label: 'Location', value: job.locationType || '—' },
-              { label: 'Shortlist size', value: `${job.totalVacancies} + ${backupSlots} backup` },
+              { label: 'Department', value: job.department || '—', icon: <Building2 /> },
+              { label: 'Employment', value: job.employmentType || '—', icon: <Briefcase /> },
+              { label: 'Location', value: job.locationType || '—', icon: <MapPin /> },
+              { label: 'Shortlist size', value: `${job.totalVacancies} + ${backupSlots} backup`, icon: <ListChecks /> },
             ]}
           />
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Description</h3>
+            <SubHeading>Description</SubHeading>
             <p className="mt-1.5 max-w-3xl whitespace-pre-wrap text-sm leading-6">{job.description || 'No description provided.'}</p>
           </div>
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Required skills</h3>
+            <SubHeading>Required skills</SubHeading>
             {job.requiredSkills.length > 0 ? (
               <ul className="mt-2 flex flex-wrap gap-1.5">
                 {job.requiredSkills.map((skill) => <li key={skill}><Badge>{skill}</Badge></li>)}
