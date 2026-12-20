@@ -1,13 +1,16 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Plus, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAction } from '@/lib/useAction';
 import { jobRoute } from '@/lib/display';
+import { useCampaign } from '@/lib/queries';
+import { getErrorMessage } from '@/lib/errors';
+import { Checkbox } from '@/components/ui/checkbox';
 import type { Campaign } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/input';
-import { Card, CardBody, CardHeader, PageHeader } from '@/components/ui/page';
+import { Callout, Card, CardBody, CardHeader, ErrorState, PageHeader, Skeleton } from '@/components/ui/page';
 
 interface StageDraft {
   key: number;
@@ -26,44 +29,66 @@ const newKey = () => nextKey++;
 
 const DEFAULT_STAGES = ['Phone screen', 'Technical interview', 'Final interview', 'Offer'];
 
+/** The new-job page, and the edit page when the address names an existing job. */
 export default function CreateCampaign() {
+  const { id } = useParams();
+  const existing = useCampaign(id);
+
+  if (!id) return <JobForm />;
+  if (existing.isLoading) {
+    return <div className="mx-auto max-w-3xl space-y-6" role="status" aria-label="Loading job"><Skeleton className="h-8 w-56" /><Skeleton className="h-80 w-full" /></div>;
+  }
+  if (existing.isError || !existing.data) {
+    return <Card><ErrorState message={getErrorMessage(existing.error)} onRetry={() => existing.refetch()} /></Card>;
+  }
+  // Mounted only once the job has loaded, so the fields start from its saved values.
+  return <JobForm job={existing.data} />;
+}
+
+function JobForm({ job }: { job?: Campaign }) {
   const navigate = useNavigate();
 
-  const [title, setTitle] = useState('');
-  const [department, setDepartment] = useState('');
-  const [employmentType, setEmploymentType] = useState('Full-time');
-  const [locationType, setLocationType] = useState('Remote');
-  const [description, setDescription] = useState('');
-  const [totalVacancies, setTotalVacancies] = useState(1);
-  const [bufferMultiplier, setBufferMultiplier] = useState(2);
-  const [skills, setSkills] = useState<string[]>([]);
+  const [title, setTitle] = useState(job?.title ?? '');
+  const [department, setDepartment] = useState(job?.department ?? '');
+  const [employmentType, setEmploymentType] = useState(job?.employmentType || 'Full-time');
+  const [locationType, setLocationType] = useState(job?.locationType || 'Remote');
+  const [description, setDescription] = useState(job?.description ?? '');
+  const [totalVacancies, setTotalVacancies] = useState(job?.totalVacancies ?? 1);
+  const [bufferMultiplier, setBufferMultiplier] = useState(job?.bufferMultiplier ?? 2);
+  const [skills, setSkills] = useState<string[]>(job?.requiredSkills ?? []);
   const [skillInput, setSkillInput] = useState('');
   const [stages, setStages] = useState<StageDraft[]>(() => DEFAULT_STAGES.map((name) => ({ key: newKey(), name })));
   const [questions, setQuestions] = useState<QuestionDraft[]>([]);
   const [titleError, setTitleError] = useState('');
 
+  const fields = {
+    title: title.trim(),
+    employmentType,
+    locationType,
+    description: description.trim(),
+    totalVacancies,
+    bufferMultiplier,
+    requiredSkills: skills,
+  };
   const create = useAction<void, Campaign>({
     run: () =>
-      api
-        .post('/campaigns', {
-          title: title.trim(),
-          department: department.trim() || null,
-          employmentType,
-          locationType,
-          description: description.trim(),
-          totalVacancies,
-          bufferMultiplier,
-          requiredSkills: skills,
-          pipelineStages: stages.filter((s) => s.name.trim()).map((s, index) => ({ name: s.name.trim(), stageType: 'INTERVIEW', orderIndex: index })),
-          screeningQuestions: questions
-            .filter((q) => q.questionText.trim())
-            .map((q, index) => ({ questionText: q.questionText.trim(), questionType: q.questionType, isRequired: q.isRequired, orderIndex: index })),
-        })
-        .then((res) => res.data),
-    success: 'Draft saved. Publish it when you are ready to accept applications.',
+      job
+        ? // An update leaves out what the API cannot change here: questions and interview steps.
+          api.patch(`/campaigns/${job.id}`, { ...fields, department: department.trim() }).then((res) => res.data)
+        : api
+            .post('/campaigns', {
+              ...fields,
+              department: department.trim() || null,
+              pipelineStages: stages.filter((s) => s.name.trim()).map((s, index) => ({ name: s.name.trim(), stageType: 'INTERVIEW', orderIndex: index })),
+              screeningQuestions: questions
+                .filter((q) => q.questionText.trim())
+                .map((q, index) => ({ questionText: q.questionText.trim(), questionType: q.questionType, isRequired: q.isRequired, orderIndex: index })),
+            })
+            .then((res) => res.data),
+    success: job ? 'Job updated.' : 'Draft saved. Publish it when you are ready to accept applications.',
     failure: 'The job could not be saved.',
-    invalidate: [['campaigns']],
-    onDone: (job) => navigate(jobRoute(job.id)),
+    invalidate: job ? [['campaigns'], ['campaign', job.id]] : [['campaigns']],
+    onDone: (saved) => navigate(jobRoute(saved.id)),
   });
 
   const addSkill = () => {
@@ -95,9 +120,9 @@ export default function CreateCampaign() {
   return (
     <form onSubmit={submit} noValidate className="mx-auto max-w-3xl space-y-6">
       <PageHeader
-        crumbs={[{ label: 'Jobs', to: '/jobs' }, { label: 'New job' }]}
-        title="New job"
-        description="The job is saved as a draft. Applicants cannot see it until you publish it."
+        crumbs={job ? [{ label: 'Jobs', to: '/jobs' }, { label: job.title, to: jobRoute(job.id) }, { label: 'Edit' }] : [{ label: 'Jobs', to: '/jobs' }, { label: 'New job' }]}
+        title={job ? 'Edit job' : 'New job'}
+        description={job ? 'Changes show on the public job page straight away.' : 'The job is saved as a draft. Applicants cannot see it until you publish it.'}
       />
 
       <Card>
@@ -136,7 +161,7 @@ export default function CreateCampaign() {
       </Card>
 
       <Card>
-        <CardHeader title="Required skills" description="Each candidate's match score reports which of these they have and which are missing." />
+        <CardHeader title="Required skills" description={job ? 'New applications are scored against these. Candidates already scored keep their current score.' : "Each candidate's match score reports which of these they have and which are missing."} />
         <CardBody>
           <Field label="Skills" htmlFor="skill-input" hint="Press Enter or comma after each skill.">
             <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-card px-2 py-1.5 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20">
@@ -175,6 +200,10 @@ export default function CreateCampaign() {
         </CardBody>
       </Card>
 
+      {job ? (
+        <Callout tone="neutral" title="Application questions and interview steps">These are fixed once a job is created, so that every applicant answers the same questions.</Callout>
+      ) : (
+        <>
       <Card>
         <CardHeader
           title="Application questions"
@@ -204,7 +233,7 @@ export default function CreateCampaign() {
                     </Select>
                   </Field>
                   <label className="flex h-9 items-center gap-2 text-sm">
-                    <input type="checkbox" checked={question.isRequired} onChange={(e) => update({ isRequired: e.target.checked })} className="size-4 rounded border-input accent-[hsl(var(--foreground))]" />
+                    <Checkbox checked={question.isRequired} onChange={(isRequired) => update({ isRequired })} />
                     Required
                   </label>
                   <Button type="button" variant="ghost" size="icon" onClick={() => setQuestions(questions.filter((q) => q.key !== question.key))} aria-label={`Remove question ${index + 1}`}>
@@ -250,9 +279,12 @@ export default function CreateCampaign() {
         )}
       </Card>
 
+        </>
+      )}
+
       <div className="flex justify-end gap-2 border-t pt-4">
-        <Button type="button" onClick={() => navigate('/jobs')}>Cancel</Button>
-        <Button type="submit" variant="primary" loading={create.isPending}>Save draft</Button>
+        <Button type="button" onClick={() => navigate(job ? jobRoute(job.id) : '/jobs')}>Cancel</Button>
+        <Button type="submit" variant="primary" loading={create.isPending}>{job ? 'Save changes' : 'Save draft'}</Button>
       </div>
     </form>
   );

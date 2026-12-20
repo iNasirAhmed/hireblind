@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Briefcase, Building2, ExternalLink, Link2, ListChecks, MapPin, ShieldAlert, Users } from 'lucide-react';
+import { Briefcase, Building2, Columns3, ExternalLink, Link2, ListChecks, MapPin, Pencil, ShieldAlert, Users, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { canDecide, hasAdminPrivileges } from '@/lib/roles';
@@ -19,8 +19,14 @@ import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
 import { Tabs } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { RejectDialog } from '@/components/hiring/RejectDialog';
+import { JobInsights } from '@/components/hiring/JobInsights';
+import { Checkbox } from '@/components/ui/checkbox';
+import { cn } from '@/lib/utils';
 
-type Tab = 'candidates' | 'pipeline' | 'details';
+type Tab = 'candidates' | 'pipeline' | 'insights' | 'details';
+
+/** How many candidates can be put side by side. */
+const COMPARE_LIMIT = 3;
 type Transition = 'activate' | 'close' | 'archive';
 
 const TRANSITIONS: Record<Transition, { done: string }> = {
@@ -39,6 +45,9 @@ export default function CampaignDetail() {
   const [tab, setTab] = useState<Tab>('candidates');
   const [rejecting, setRejecting] = useState<Submission | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  // Candidates ticked for comparison, and the card being dragged on the pipeline board.
+  const [selected, setSelected] = useState<string[]>([]);
+  const [dragging, setDragging] = useState<Submission | null>(null);
 
   const campaign = useCampaign(id);
   const submissions = useSubmissions(id);
@@ -110,6 +119,24 @@ export default function CampaignDetail() {
     }
   };
 
+  const toggleSelected = (candidateId: string) =>
+    setSelected((current) => (current.includes(candidateId) ? current.filter((item) => item !== candidateId) : [...current, candidateId].slice(0, COMPARE_LIMIT)));
+
+  /**
+   * What dropping a card on a column does, or null when that move is not allowed. Only two
+   * moves are a person's to make: onto the shortlist, and out of consideration. The backup
+   * column is filled by the system, and nobody goes back to "in review".
+   */
+  const dropAction = (candidate: Submission, target: StageKey): (() => void) | null => {
+    if (!mayDecide) return null;
+    const from = stageKey(candidate);
+    if (from === target || from === 'REJECTED') return null;
+    if (target === 'PRIMARY' && from === 'SCREENED') return () => shortlist.mutate(candidate.id);
+    if (target === 'PRIMARY' && from === 'BUFFER') return () => moveToPrimary.mutate(candidate.id);
+    if (target === 'REJECTED') return () => setRejecting(candidate);
+    return null;
+  };
+
   const rowActions = (candidate: Submission) => {
     if (!mayDecide) return null;
     const key = stageKey(candidate);
@@ -152,11 +179,14 @@ export default function CampaignDetail() {
           <>
             {applicationUrl && (
               <>
-                <Button onClick={copyLink} title={applicationUrl}><Link2 /> Copy application link</Button>
+                <Button onClick={copyLink} title={`Copy the application link: ${applicationUrl}`}><Link2 /> Copy link</Button>
                 <Button asChild size="icon" className="size-9" title="Open the application page">
                   <a href={applicationUrl} target="_blank" rel="noreferrer" aria-label="Open the application page"><ExternalLink /></a>
                 </Button>
               </>
+            )}
+            {isAdmin && job.status !== 'ARCHIVED' && (
+              <Button asChild><Link to={`/jobs/${job.id}/edit`}><Pencil /> Edit</Link></Button>
             )}
             {isAdmin && job.status === 'DRAFT' && (
               <Button variant="primary" loading={transition.isPending} onClick={() => transition.mutate('activate', { onSuccess: () => toast.success(TRANSITIONS.activate.done) })}>Publish job</Button>
@@ -182,6 +212,7 @@ export default function CampaignDetail() {
         items={[
           { value: 'candidates', label: 'Candidates', count: candidates.length },
           { value: 'pipeline', label: 'Pipeline' },
+          { value: 'insights', label: 'Insights' },
           { value: 'details', label: 'Details' },
         ]}
       />
@@ -190,7 +221,7 @@ export default function CampaignDetail() {
         <Card>
           <CardHeader
             title="Ranked by match score"
-            description="Names and contact details stay hidden until an admin reveals a candidate."
+            description="Names and contact details stay hidden until an admin reveals a candidate. Tick two or three to compare them side by side."
             actions={mayDecide && job.status === 'CLOSED' && candidates.length > 0 && (
               <Button loading={generate.isPending} onClick={() => generate.mutate()}>Generate shortlist</Button>
             )}
@@ -209,6 +240,7 @@ export default function CampaignDetail() {
             <Table>
               <THead>
                 <tr>
+                  <Th className="w-8"><span className="sr-only">Compare</span></Th>
                   <Th className="w-10 text-right">#</Th>
                   <Th>Candidate</Th>
                   <Th>Match</Th>
@@ -219,7 +251,15 @@ export default function CampaignDetail() {
               </THead>
               <TBody>
                 {candidates.map((candidate, index) => (
-                  <Tr key={candidate.id} interactive onClick={() => navigate(candidateRoute(candidate.id))}>
+                  <Tr key={candidate.id} interactive onClick={() => navigate(candidateRoute(candidate.id))} className={cn(selected.includes(candidate.id) && 'bg-background')}>
+                    <Td onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        checked={selected.includes(candidate.id)}
+                        onChange={() => toggleSelected(candidate.id)}
+                        disabled={!selected.includes(candidate.id) && selected.length >= COMPARE_LIMIT}
+                        label={`Compare ${candidateAlias(candidate)}`}
+                      />
+                    </Td>
                     <Td className="tabular text-right text-muted-foreground">{index + 1}</Td>
                     <Td>
                       <div className="flex items-center gap-2.5">
@@ -245,19 +285,65 @@ export default function CampaignDetail() {
               </TBody>
             </Table>
           )}
+
+          {/* Appears once something is ticked, and stays in view while the list scrolls. */}
+          {selected.length > 0 && (
+            <div className="pointer-events-none sticky bottom-6 z-20 mt-6 flex justify-center">
+              <div className="pointer-events-auto flex h-11 animate-pop items-center gap-1 rounded-full bg-foreground pl-5 pr-1.5 text-sm text-background shadow-overlay">
+                <span className="tabular mr-2" role="status">{selected.length} selected</span>
+                <button
+                  type="button"
+                  disabled={selected.length < 2}
+                  onClick={() => navigate(`/jobs/${job.id}/compare?ids=${selected.join(',')}`)}
+                  className="flex h-8 items-center gap-1.5 rounded-full bg-background px-3.5 font-medium text-foreground transition-opacity disabled:opacity-50 [&_svg]:size-4"
+                >
+                  <Columns3 aria-hidden /> {selected.length < 2 ? 'Tick one more' : 'Compare'}
+                </button>
+                <button type="button" onClick={() => setSelected([])} className="flex size-8 items-center justify-center rounded-full hover:bg-background/15" aria-label="Clear selection">
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+          )}
         </Card>
       )}
+
+      {tab === 'insights' && <JobInsights job={job} candidates={candidates} backupSlots={backupSlots} />}
 
       {tab === 'pipeline' && (
         submissions.isError ? (
           <Card><ErrorState message={getErrorMessage(submissions.error)} onRetry={() => submissions.refetch()} /></Card>
         ) : (
+          <div className="space-y-4">
+          {mayDecide && candidates.length > 0 && (
+            <p className="text-sm text-muted-foreground">Drag a candidate onto Shortlisted or Rejected to move them. The same actions are in the Candidates tab.</p>
+          )}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             {(['SCREENED', 'PRIMARY', 'BUFFER', 'REJECTED'] as StageKey[]).map((key) => {
               const inStage = byStage(key);
               const capacity = key === 'PRIMARY' ? job.totalVacancies : key === 'BUFFER' ? backupSlots : null;
+              const drop = dragging ? dropAction(dragging, key) : null;
+              const isSource = !!dragging && stageKey(dragging) === key;
               return (
-                <section key={key} className="flex min-h-[220px] flex-col rounded-lg bg-background" aria-label={STAGES[key].label}>
+                <section
+                  key={key}
+                  aria-label={STAGES[key].label}
+                  onDragOver={(event) => {
+                    if (!drop) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setDragging(null);
+                    drop?.();
+                  }}
+                  className={cn(
+                    'flex min-h-[220px] flex-col rounded-lg bg-background transition-[opacity,box-shadow]',
+                    drop && 'ring-2 ring-inset ring-foreground/40',
+                    dragging && !drop && !isSource && 'opacity-45',
+                  )}
+                >
                   <header className="px-3 pb-1 pt-3">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm">{STAGES[key].label}</h3>
@@ -270,9 +356,30 @@ export default function CampaignDetail() {
                     {!submissions.isLoading && inStage.length === 0 && (
                       <li className="px-2 py-6 text-center text-xs text-muted-foreground">No candidates</li>
                     )}
-                    {inStage.map((candidate) => (
+                    {drop && (
+                      <li className="rounded-md border border-dashed border-foreground/40 px-2 py-3 text-center text-xs font-medium">
+                        {key === 'REJECTED' ? 'Drop to reject' : 'Drop to shortlist'}
+                      </li>
+                    )}
+                    {inStage.map((candidate) => {
+                      const movable = mayDecide && key !== 'REJECTED';
+                      return (
                       <li key={candidate.id}>
-                        <Link to={candidateRoute(candidate.id)} className="block rounded-md border bg-card p-2.5 hover:border-foreground/30">
+                        <Link
+                          to={candidateRoute(candidate.id)}
+                          draggable={movable}
+                          onDragStart={(event) => {
+                            event.dataTransfer.effectAllowed = 'move';
+                            event.dataTransfer.setData('text/plain', candidateAlias(candidate));
+                            setDragging(candidate);
+                          }}
+                          onDragEnd={() => setDragging(null)}
+                          className={cn(
+                            'block rounded-md border bg-card p-2.5 hover:border-foreground/30',
+                            movable && 'cursor-grab active:cursor-grabbing',
+                            dragging?.id === candidate.id && 'opacity-40',
+                          )}
+                        >
                           <div className="flex items-center justify-between gap-2">
                             <span className="truncate text-sm font-medium">{candidateAlias(candidate)}</span>
                             {candidate.flaggedSuspicious && <ShieldAlert className="size-3.5 shrink-0 text-warning" aria-label="Flagged for review" />}
@@ -280,11 +387,13 @@ export default function CampaignDetail() {
                           <Score value={candidate.matchScore} className="mt-1.5" />
                         </Link>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 </section>
               );
             })}
+          </div>
           </div>
         )
       )}

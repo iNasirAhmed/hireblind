@@ -37,9 +37,24 @@ npm run lint
 
 ## Keyboard
 
+`Cmd+K` / `Ctrl+K` opens the command palette anywhere in the workspace: pages, jobs,
+candidates (by reference code) and common actions.
+
 On a candidate page: `J` / `K` next and previous candidate for the same job, `S` shortlist,
 `R` reject, `?` the list of shortcuts. Shortcuts are ignored while typing or with a dialog open
 (`src/lib/useHotkeys.ts`).
+
+## Workspace features
+
+* **Compare** (`/jobs/:id/compare?ids=`): two or three candidates for a job side by side, on
+  match, each required skill and anonymised background.
+* **Insights** tab on a job: score distribution and how many candidates have each required skill.
+* **Pipeline** board: drag a card onto Shortlisted or Rejected. Only moves a person may make
+  are accepted; the same actions exist as buttons for keyboard use.
+* **Edit job** (`/jobs/:id/edit`): the new-job form in edit mode. Questions and interview steps
+  are fixed after creation because the API does not change them.
+* **Candidates** list: filters are kept in the address so a view can be shared, and the list
+  exports to CSV with no identity fields.
 
 ## Conventions
 
