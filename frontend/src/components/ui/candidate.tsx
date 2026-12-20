@@ -1,4 +1,3 @@
-import { EyeOff } from 'lucide-react';
 import { Badge } from './badge';
 import { cn } from '@/lib/utils';
 import { STAGES, initialsFrom, scoreTone, stageKey } from '@/lib/display';
@@ -9,10 +8,10 @@ export function Avatar({ name, hidden = false, size = 'md' }: { name?: string | 
   const sizes = { sm: 'size-7 text-xs', md: 'size-8 text-xs', lg: 'size-11 text-sm' };
   return (
     <span
-      className={cn('inline-flex shrink-0 items-center justify-center rounded-full bg-muted font-medium text-muted-foreground', sizes[size])}
+      className={cn('inline-flex shrink-0 items-center justify-center rounded-full font-medium text-muted-foreground', hidden ? 'bg-border' : 'bg-muted', sizes[size])}
       aria-hidden
     >
-      {hidden ? <EyeOff className={size === 'lg' ? 'size-5' : 'size-3.5'} /> : initialsFrom(name)}
+      {hidden ? <span className="h-[22%] w-[72%] rounded-full bg-foreground" /> : initialsFrom(name)}
     </span>
   );
 }

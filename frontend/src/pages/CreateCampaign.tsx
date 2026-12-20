@@ -192,7 +192,7 @@ export default function CreateCampaign() {
             {questions.map((question, index) => {
               const update = (patch: Partial<QuestionDraft>) => setQuestions(questions.map((q) => (q.key === question.key ? { ...q, ...patch } : q)));
               return (
-                <li key={question.key} className="grid gap-3 p-4 sm:grid-cols-[1fr_150px_auto_auto] sm:items-end">
+                <li key={question.key} className="grid gap-3 py-4 sm:grid-cols-[1fr_150px_auto_auto] sm:items-end">
                   <Field label={`Question ${index + 1}`} htmlFor={`q-${question.key}`}>
                     <Input id={`q-${question.key}`} value={question.questionText} onChange={(e) => update({ questionText: e.target.value })} placeholder="Why are you interested in this role?" />
                   </Field>
@@ -232,7 +232,7 @@ export default function CreateCampaign() {
         ) : (
           <ol className="divide-y">
             {stages.map((stage, index) => (
-              <li key={stage.key} className="flex items-center gap-3 px-4 py-2">
+              <li key={stage.key} className="flex items-center gap-3 py-2.5">
                 <span className="tabular w-5 text-sm text-muted-foreground">{index + 1}.</span>
                 <Input
                   value={stage.name}

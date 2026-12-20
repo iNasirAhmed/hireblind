@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
-/** Dense data table. Wrap in a Card; scrolls horizontally on narrow screens. */
+/** Data table with hairline rows and no frame. Scrolls horizontally on narrow screens. */
 export function Table({ className, ...props }: ComponentProps<'table'>) {
   return (
     <div className="overflow-x-auto">
@@ -11,14 +11,14 @@ export function Table({ className, ...props }: ComponentProps<'table'>) {
 }
 
 export function THead(props: ComponentProps<'thead'>) {
-  return <thead className="border-b bg-muted/50" {...props} />;
+  return <thead className="border-b" {...props} />;
 }
 
 export function Th({ className, ...props }: ComponentProps<'th'>) {
   return (
     <th
       scope="col"
-      className={cn('whitespace-nowrap px-4 py-2.5 text-xs font-medium text-muted-foreground', className)}
+      className={cn('whitespace-nowrap px-3 py-2.5 text-xs font-normal text-muted-foreground first:pl-0 last:pr-0', className)}
       {...props}
     />
   );
@@ -29,9 +29,9 @@ export function TBody(props: ComponentProps<'tbody'>) {
 }
 
 export function Tr({ className, interactive, ...props }: ComponentProps<'tr'> & { interactive?: boolean }) {
-  return <tr className={cn(interactive && 'cursor-pointer hover:bg-muted/50', className)} {...props} />;
+  return <tr className={cn(interactive && 'cursor-pointer hover:bg-background', className)} {...props} />;
 }
 
 export function Td({ className, ...props }: ComponentProps<'td'>) {
-  return <td className={cn('px-4 py-3 align-middle', className)} {...props} />;
+  return <td className={cn('px-3 py-3.5 align-middle first:pl-0 last:pr-0', className)} {...props} />;
 }

@@ -139,6 +139,7 @@ export default function CampaignDetail() {
     <>
       <PageHeader
         crumbs={[{ label: 'Jobs', to: '/jobs' }, { label: job.title }]}
+        tabTitle={job.title}
         title={<span className="flex flex-wrap items-center gap-2.5">{job.title} <Badge tone={status.tone}>{status.label}</Badge></span>}
         meta={
           <>
@@ -256,8 +257,8 @@ export default function CampaignDetail() {
               const inStage = byStage(key);
               const capacity = key === 'PRIMARY' ? job.totalVacancies : key === 'BUFFER' ? backupSlots : null;
               return (
-                <section key={key} className="flex min-h-[220px] flex-col rounded-lg border bg-muted/40" aria-label={STAGES[key].label}>
-                  <header className="border-b px-3 py-2.5">
+                <section key={key} className="flex min-h-[220px] flex-col rounded-lg bg-background" aria-label={STAGES[key].label}>
+                  <header className="px-3 pb-1 pt-3">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm">{STAGES[key].label}</h3>
                       <span className="tabular text-xs text-muted-foreground">{capacity != null ? `${inStage.length} of ${capacity}` : inStage.length}</span>
@@ -359,7 +360,7 @@ function JobDetails({ job, backupSlots, isAdmin }: { job: Campaign; backupSlots:
         </CardBody>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-x-12 gap-y-10 lg:grid-cols-2">
         <Card>
           <CardHeader title="Application questions" description="Asked on the public application form." />
           {job.screeningQuestions.length === 0 ? (
@@ -367,7 +368,7 @@ function JobDetails({ job, backupSlots, isAdmin }: { job: Campaign; backupSlots:
           ) : (
             <ol className="divide-y">
               {job.screeningQuestions.map((question, index) => (
-                <li key={question.id} className="flex gap-3 px-4 py-2.5 text-sm">
+                <li key={question.id} className="flex gap-3 py-3 text-sm">
                   <span className="tabular text-muted-foreground">{index + 1}.</span>
                   <span className="flex-1">{question.questionText}</span>
                   {!question.isRequired && <span className="text-xs text-muted-foreground">Optional</span>}
@@ -384,7 +385,7 @@ function JobDetails({ job, backupSlots, isAdmin }: { job: Campaign; backupSlots:
           ) : (
             <ol className="divide-y">
               {[...job.pipelineStages].sort((a, b) => a.orderIndex - b.orderIndex).map((stage, index) => (
-                <li key={stage.id} className="flex gap-3 px-4 py-2.5 text-sm">
+                <li key={stage.id} className="flex gap-3 py-3 text-sm">
                   <span className="tabular text-muted-foreground">{index + 1}.</span>
                   <span>{stage.name}</span>
                 </li>
@@ -395,7 +396,7 @@ function JobDetails({ job, backupSlots, isAdmin }: { job: Campaign; backupSlots:
       </div>
 
       {isAdmin && job.status === 'ARCHIVED' && (
-        <Card className="border-danger/30">
+        <Card>
           <CardHeader
             title="Delete job"
             description="Permanently removes this job and its configuration. This cannot be undone."

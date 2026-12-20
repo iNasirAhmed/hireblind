@@ -7,7 +7,7 @@ export interface TabItem<T extends string> {
   count?: number;
 }
 
-/** Underlined tab strip. Purely presentational: the parent owns which tab is active. */
+/** Pill tab strip. Purely presentational: the parent owns which tab is active. */
 export function Tabs<T extends string>({
   items,
   value,
@@ -22,8 +22,8 @@ export function Tabs<T extends string>({
   trailing?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3 border-b">
-      <div role="tablist" aria-label={label} className="-mb-px flex gap-5 overflow-x-auto">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto">
         {items.map((item) => {
           const active = item.value === value;
           return (
@@ -34,13 +34,13 @@ export function Tabs<T extends string>({
               aria-selected={active}
               onClick={() => onChange(item.value)}
               className={cn(
-                'flex items-center gap-1.5 whitespace-nowrap border-b-2 px-0.5 pb-2.5 pt-1 text-sm font-medium transition-colors',
-                active ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
+                'flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors',
+                active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-background hover:text-foreground'
               )}
             >
               {item.label}
               {item.count !== undefined && (
-                <span className={cn('tabular rounded px-1.5 text-xs', active ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground')}>
+                <span className="tabular text-xs font-normal text-muted-foreground">
                   {item.count}
                 </span>
               )}
@@ -48,7 +48,7 @@ export function Tabs<T extends string>({
           );
         })}
       </div>
-      {trailing && <div className="pb-2">{trailing}</div>}
+      {trailing && <div>{trailing}</div>}
     </div>
   );
 }

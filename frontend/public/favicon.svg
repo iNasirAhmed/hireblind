@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    .bar { fill: #15171E; }
+    @media (prefers-color-scheme: dark) { .bar { fill: #EDEBE6; } }
+  </style>
+  <circle cx="32" cy="32" r="23" fill="#4A56D6"/>
+  <rect class="bar" x="2" y="24" width="60" height="16" rx="8"/>
+</svg>

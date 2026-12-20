@@ -107,7 +107,7 @@ export default function CandidateDetail() {
     return (
       <div className="space-y-6" role="status" aria-label="Loading candidate">
         <Skeleton className="h-8 w-64" />
-        <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="grid gap-10 lg:grid-cols-[1fr_280px]">
           <Skeleton className="h-80" />
           <Skeleton className="h-80" />
         </div>
@@ -181,8 +181,40 @@ export default function CandidateDetail() {
         <Callout tone="neutral" title="Not scored yet">This application has been received but has not been analysed, so no profile or match score is available.</Callout>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="min-w-0 space-y-6">
+      <div className="grid gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0 space-y-12">
+          {/* The match comes first: it is the reason a reviewer opened this page. */}
+          <section aria-labelledby="match-heading">
+            <h2 id="match-heading" className="sr-only">Match</h2>
+            {score.isLoading ? (
+              <Skeleton className="h-28 w-full" />
+            ) : scoreValue == null ? (
+              <p className="text-sm text-muted-foreground">No match score. {candidate.campaignId ? 'This application has not been scored.' : 'This application was not matched to a job.'}</p>
+            ) : (
+              <div className="space-y-6">
+                <div className="flex flex-col gap-x-10 gap-y-4 sm:flex-row sm:items-start">
+                  <div className="shrink-0 sm:w-36">
+                    <p className="tabular font-serif text-6xl leading-none tracking-tight">{Math.round(scoreValue)}</p>
+                    <div className="mt-4 h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+                      <div className="h-full rounded-full bg-foreground" style={{ width: `${Math.max(0, Math.min(100, scoreValue))}%` }} />
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">Match out of 100{job.data ? ` for ${job.data.title}` : ''}</p>
+                  </div>
+                  {score.data?.summaryReason && <p className="text-md leading-7">{score.data.summaryReason}</p>}
+                </div>
+                <div className="grid gap-6 sm:grid-cols-2">
+                  <SkillList title="Matched" skills={score.data?.matchedSkills} matched />
+                  <SkillList title="Missing" skills={score.data?.missingSkills} />
+                </div>
+                {score.data?.explainabilityTags && score.data.explainabilityTags.length > 0 && (
+                  <ul className="flex flex-wrap gap-1.5">
+                    {score.data.explainabilityTags.map((tag) => <li key={tag}><Badge>{sentenceCase(tag)}</Badge></li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+          </section>
+
           <Card>
             <CardHeader title="Background" description="Extracted from the application. Details that could identify the candidate are withheld." />
             <CardBody className="space-y-5">
@@ -216,7 +248,7 @@ export default function CandidateDetail() {
                 {links.map((link, index) => {
                   const locked = !revealed || link.url === '[REDACTED]';
                   return (
-                    <li key={`${link.platform}-${index}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                    <li key={`${link.platform}-${index}`} className="flex items-center justify-between gap-3 py-3 text-sm">
                       <span className="flex items-center gap-2.5 font-medium">
                         <PlatformIcon platform={link.platform} />
                         {link.platform}
@@ -277,10 +309,10 @@ export default function CandidateDetail() {
           )}
         </div>
 
-        <aside className="space-y-6">
-          <Card>
-            <CardHeader title="Identity" />
-            <CardBody>
+        <aside className="space-y-6 lg:sticky lg:top-8 lg:self-start">
+          <section className="rounded-lg bg-background p-5" aria-labelledby="identity-heading">
+            <h2 id="identity-heading" className="text-sm font-medium text-muted-foreground">Identity</h2>
+            <div className="mt-4">
               {revealed ? (
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
@@ -318,42 +350,12 @@ export default function CandidateDetail() {
                   )}
                 </div>
               )}
-            </CardBody>
-          </Card>
+            </div>
+          </section>
 
-          <Card>
-            <CardHeader title="Match" description={job.data ? `Against ${job.data.title}` : undefined} />
-            <CardBody className="space-y-4">
-              {score.isLoading ? (
-                <Skeleton className="h-24 w-full" />
-              ) : scoreValue == null ? (
-                <p className="text-sm text-muted-foreground">No match score. {candidate.campaignId ? 'This application has not been scored.' : 'This application was not matched to a job.'}</p>
-              ) : (
-                <>
-                  <div>
-                    <p className="tabular text-4xl font-semibold tracking-tight">
-                      {Math.round(scoreValue)}<span className="text-lg font-normal text-muted-foreground"> / 100</span>
-                    </p>
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-                      <div className="h-full rounded-full bg-foreground" style={{ width: `${Math.max(0, Math.min(100, scoreValue))}%` }} />
-                    </div>
-                  </div>
-                  {score.data?.summaryReason && <p className="text-sm leading-6">{score.data.summaryReason}</p>}
-                  <SkillList title="Matched" skills={score.data?.matchedSkills} matched />
-                  <SkillList title="Missing" skills={score.data?.missingSkills} />
-                  {score.data?.explainabilityTags && score.data.explainabilityTags.length > 0 && (
-                    <ul className="flex flex-wrap gap-1.5 border-t pt-3">
-                      {score.data.explainabilityTags.map((tag) => <li key={tag}><Badge>{sentenceCase(tag)}</Badge></li>)}
-                    </ul>
-                  )}
-                </>
-              )}
-            </CardBody>
-          </Card>
-
-          <Card>
-            <CardHeader title="Decision" />
-            <CardBody className="space-y-3">
+          <section className="rounded-lg bg-background p-5" aria-labelledby="decision-heading">
+            <h2 id="decision-heading" className="text-sm font-medium text-muted-foreground">Decision</h2>
+            <div className="mt-4 space-y-3">
               <p className="text-sm">
                 <span className="font-medium">{STAGES[stage].label}.</span>{' '}
                 <span className="text-muted-foreground">{STAGES[stage].description}.</span>
@@ -375,8 +377,8 @@ export default function CandidateDetail() {
                   <Button variant="danger-outline" onClick={() => setRejectOpen(true)}>Reject</Button>
                 </div>
               )}
-            </CardBody>
-          </Card>
+            </div>
+          </section>
         </aside>
       </div>
 
@@ -411,18 +413,24 @@ function Hidden() {
 function SkillList({ title, skills, matched = false }: { title: string; skills?: string[]; matched?: boolean }) {
   return (
     <div>
-      <SubHeading>{title} skills</SubHeading>
+      <h3 className="text-sm text-muted-foreground">{title} skills</h3>
       {skills && skills.length > 0 ? (
-        <ul className="mt-1.5 space-y-1">
+        <ul className="mt-2.5 flex flex-wrap gap-1.5">
           {skills.map((skill) => (
-            <li key={skill} className="flex items-center gap-2 text-sm">
-              {matched ? <Check className="size-3.5 shrink-0 text-success" aria-hidden /> : <Minus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
-              <span className={cn(!matched && 'text-muted-foreground')}>{skill}</span>
+            <li
+              key={skill}
+              className={cn(
+                'inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-sm',
+                matched ? 'border-transparent bg-muted text-foreground' : 'border-dashed text-muted-foreground'
+              )}
+            >
+              {matched ? <Check className="size-3.5 shrink-0 text-success" aria-hidden /> : <Minus className="size-3.5 shrink-0" aria-hidden />}
+              {skill}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="mt-1.5 text-sm text-muted-foreground">None</p>
+        <p className="mt-2 text-sm text-muted-foreground">None</p>
       )}
     </div>
   );

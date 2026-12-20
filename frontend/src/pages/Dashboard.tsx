@@ -33,6 +33,7 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader
+        tabTitle="Overview"
         title={user?.fullName ? `Welcome back, ${user.fullName.split(' ')[0]}` : 'Overview'}
         description="Where your open jobs and candidates stand right now."
         actions={isAdmin && (
@@ -40,14 +41,14 @@ export default function Dashboard() {
         )}
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Open jobs" value={figure(campaigns.isLoading, campaigns.isError, openJobs.length)} hint={`${jobs.filter((j) => j.status === 'DRAFT').length} in draft`} />
         <Stat label="Candidates" value={figure(stats.isLoading, stats.isError, stats.data?.TOTAL)} hint={`${stats.data?.applicationsWeekly ?? 0} in the last 7 days`} />
         <Stat label="Awaiting a decision" value={figure(submissions.isLoading, submissions.isError, awaitingDecision)} hint="Scored, not yet shortlisted or rejected" />
         <Stat label="Flagged for review" value={figure(submissions.isLoading, submissions.isError, flagged)} hint="Possible attempts to manipulate scoring" />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-x-12 gap-y-10 xl:grid-cols-2">
         <Card>
           <CardHeader title="Open jobs" actions={<Button asChild variant="link"><Link to="/jobs">All jobs</Link></Button>} />
           {campaigns.isLoading ? (
@@ -94,7 +95,7 @@ export default function Dashboard() {
             <ul className="divide-y">
               {candidates.slice(0, RECENT_LIMIT).map((candidate) => (
                 <li key={candidate.id}>
-                  <Link to={candidateRoute(candidate.id)} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50">
+                  <Link to={candidateRoute(candidate.id)} className="-mx-3 flex items-center gap-3 rounded-md px-3 py-3 hover:bg-background">
                     <Avatar hidden />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{candidateAlias(candidate)}</p>
@@ -116,7 +117,7 @@ export default function Dashboard() {
           <ul className="divide-y">
             {jobs.filter((job) => job.status === 'DRAFT').slice(0, RECENT_LIMIT).map((job) => (
               <li key={job.id}>
-                <Link to={jobRoute(job.id)} className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/50">
+                <Link to={jobRoute(job.id)} className="-mx-3 flex items-center justify-between gap-3 rounded-md px-3 py-3 hover:bg-background">
                   <span className="truncate text-sm font-medium">{job.title}</span>
                   <Badge tone={jobStatus(job.status).tone}>{jobStatus(job.status).label}</Badge>
                 </Link>

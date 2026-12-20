@@ -39,13 +39,13 @@ export default function Candidates() {
     <>
       <PageHeader
         title="Candidates"
-        description="Everyone who has applied, across all jobs. Identities are hidden; each candidate is shown under an alias."
+        description="Everyone who has applied, across all jobs. Identities are hidden; each candidate is shown under a reference code."
       />
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_220px_180px_180px]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by alias" aria-label="Search candidates by alias" className="pl-8" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by reference code" aria-label="Search candidates by reference code" className="pl-8" />
         </div>
         <Select value={job} onChange={(e) => setJob(e.target.value)} aria-label="Filter by job">
           <option value="">All jobs</option>
@@ -116,7 +116,7 @@ export default function Candidates() {
           </Table>
         )}
         {visible.length > 0 && (
-          <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+          <p className="border-t py-3 text-xs text-muted-foreground">
             Showing {visible.length} of {candidates.length}
           </p>
         )}
