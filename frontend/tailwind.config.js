@@ -53,10 +53,16 @@ export default {
       keyframes: {
         pop: { from: { opacity: '0', transform: 'translateY(4px) scale(0.98)' }, to: { opacity: '1', transform: 'none' } },
         fade: { from: { opacity: '0' }, to: { opacity: '1' } },
+        rise: { from: { opacity: '0', transform: 'translateY(6px)' }, to: { opacity: '1', transform: 'none' } },
+        grow: { from: { transform: 'scaleX(0)' }, to: { transform: 'none' } },
+        'grow-up': { from: { transform: 'scaleY(0)' }, to: { transform: 'none' } },
       },
       animation: {
         pop: 'pop 140ms cubic-bezier(0.16, 1, 0.3, 1)',
         fade: 'fade 140ms ease-out',
+        rise: 'rise 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards',
+        grow: 'grow 700ms cubic-bezier(0.16, 1, 0.3, 1) backwards',
+        'grow-up': 'grow-up 700ms cubic-bezier(0.16, 1, 0.3, 1) backwards',
       },
       boxShadow: {
         // One elevation for floating surfaces; cards are flat with a border.

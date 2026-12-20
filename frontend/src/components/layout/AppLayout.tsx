@@ -70,7 +70,7 @@ export default function AppLayout() {
   const sidebar = (
     <div className="flex h-full flex-col px-3 pb-3">
       {/* The workspace this session belongs to. */}
-      <Link to="/dashboard" onClick={() => setDrawerOpen(false)} className="flex h-16 shrink-0 items-center gap-2.5 rounded-md px-1.5">
+      <Link to="/dashboard" onClick={() => setDrawerOpen(false)} className="hb-wordmark flex h-16 shrink-0 items-center gap-2.5 rounded-md px-1.5">
         <BrandMark />
         <span className="truncate text-md font-semibold tracking-tight" title={user?.companyName}>{user?.companyName || 'HireBlind'}</span>
       </Link>
@@ -182,7 +182,8 @@ export default function AppLayout() {
         </header>
 
         <main id="main" ref={mainRef} className="flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-5xl space-y-9 px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
+          {/* Keyed by address, so each page arrives with the same short rise. */}
+          <div key={pathname} className="mx-auto w-full max-w-5xl animate-rise space-y-9 px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
             <Outlet />
           </div>
         </main>

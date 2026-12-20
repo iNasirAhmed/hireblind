@@ -30,6 +30,16 @@ npm run lint
 * Colour is reserved for the illustrations and for status. The illustration colours are not
   tokens and are not used anywhere else.
 * Dark mode re-values the same tokens; the choice (light, dark or system) is remembered.
+* Motion is quiet and tied to meaning. In the illustrations people arrive, the bar sweeps
+  across them, and they drift and grow when pointed at while the bar stays put. In the product
+  the one animated moment is a reveal: the bar slides off the avatar. Scores count up, pages and
+  menus rise in, and all of it is switched off under `prefers-reduced-motion`.
+
+## Keyboard
+
+On a candidate page: `J` / `K` next and previous candidate for the same job, `S` shortlist,
+`R` reject, `?` the list of shortcuts. Shortcuts are ignored while typing or with a dialog open
+(`src/lib/useHotkeys.ts`).
 
 ## Conventions
 

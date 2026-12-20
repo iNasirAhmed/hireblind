@@ -1,13 +1,15 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Download, ExternalLink, Eye, Lock, Minus, ShieldAlert } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Download, ExternalLink, Eye, Lock, Minus, ShieldAlert } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { canDecide, hasAdminPrivileges } from '@/lib/roles';
-import { useCampaign } from '@/lib/queries';
+import { useCampaign, useSubmissions } from '@/lib/queries';
+import { useHotkeys } from '@/lib/useHotkeys';
+import { useCountUp } from '@/lib/motion';
 import { useAction } from '@/lib/useAction';
-import { STAGES, candidateAlias, formatDate, formatDateTime, hostLabel, jobRoute, processingStatus, sentenceCase, stageKey } from '@/lib/display';
+import { STAGES, candidateAlias, candidateRoute, formatDate, formatDateTime, hostLabel, jobRoute, processingStatus, sentenceCase, stageKey } from '@/lib/display';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import type { CandidateNote, CandidateProfile, CandidateScore, Submission } from '@/lib/types';
 import { Button } from '@/components/ui/button';
@@ -18,6 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, PageHeader, Skeleton, SubHeading } from '@/components/ui/page';
 import { PlatformIcon } from '@/components/ui/platform-icon';
 import { toast } from '@/components/ui/toast';
+import { Kbd } from '@/components/ui/kbd';
 import { RejectDialog } from '@/components/hiring/RejectDialog';
 import { cn } from '@/lib/utils';
 
@@ -48,6 +51,10 @@ export default function CandidateDetail() {
 
   const [revealOpen, setRevealOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  // True only for a reveal made on this visit, so the reveal animation never replays on a reload.
+  const [justRevealed, setJustRevealed] = useState(false);
+  const navigate = useNavigate();
   const [note, setNote] = useState('');
 
   const submission = useQuery<Submission>({
@@ -78,7 +85,10 @@ export default function CandidateDetail() {
     run: () => api.post(`/submissions/${id}/reveal`),
     success: 'Identity revealed. This was recorded in the audit log.',
     invalidate: refresh,
-    onDone: () => setRevealOpen(false),
+    onDone: () => {
+      setRevealOpen(false);
+      setJustRevealed(true);
+    },
   });
   const shortlist = useAction({
     run: () => api.post(`/submissions/${id}/shortlist`, null, { params: { campaignId: candidate?.campaignId } }),
@@ -101,6 +111,37 @@ export default function CandidateDetail() {
     success: 'Note added.',
     invalidate: [['submission', id, 'notes']],
     onDone: () => setNote(''),
+  });
+
+  // The candidates for the same job, best match first: the order a reviewer works through them.
+  const everyone = useSubmissions();
+  const ranked = useMemo(
+    () =>
+      (everyone.data ?? [])
+        .filter((item) => (item.campaignId ?? null) === (candidate?.campaignId ?? null))
+        .sort((a, b) => (b.matchScore ?? -1) - (a.matchScore ?? -1)),
+    [everyone.data, candidate?.campaignId],
+  );
+  const position = ranked.findIndex((item) => item.id === id);
+  const previous = position > 0 ? ranked[position - 1] : undefined;
+  const following = position >= 0 ? ranked[position + 1] : undefined;
+
+  const scoreValue = score.data?.scoreValue ?? candidate?.matchScore ?? null;
+  const shownScore = useCountUp(scoreValue) ?? 0;
+  const currentStage = candidate ? stageKey(candidate) : null;
+
+  useHotkeys({
+    j: following && (() => navigate(candidateRoute(following.id))),
+    k: previous && (() => navigate(candidateRoute(previous.id))),
+    s:
+      mayDecide &&
+      (currentStage === 'SCREENED' && candidate?.campaignId
+        ? () => shortlist.mutate()
+        : currentStage === 'BUFFER'
+          ? () => moveToPrimary.mutate()
+          : undefined),
+    r: mayDecide && currentStage !== null && currentStage !== 'REJECTED' && (() => setRejectOpen(true)),
+    '?': () => setHelpOpen(true),
   });
 
   if (submission.isLoading) {
@@ -132,7 +173,6 @@ export default function CandidateDetail() {
   const status = processingStatus(candidate.processingStatus);
   const stage = stageKey(candidate);
   const links = parseLinks(candidate.extractedUrlsJson);
-  const scoreValue = score.data?.scoreValue ?? candidate.matchScore ?? null;
 
   const downloadResume = async () => {
     try {
@@ -157,7 +197,17 @@ export default function CandidateDetail() {
             ? [{ label: 'Jobs', to: '/jobs' }, { label: job.data?.title ?? 'Job', to: jobRoute(candidate.campaignId) }, { label: alias }]
             : [{ label: 'Candidates', to: '/candidates' }, { label: alias }]
         }
-        title={revealed ? candidate.candidateName : alias}
+        tabTitle={revealed ? candidate.candidateName ?? alias : alias}
+        title={revealed && justRevealed ? <span className="inline-block animate-rise">{candidate.candidateName}</span> : revealed ? candidate.candidateName : alias}
+        actions={
+          ranked.length > 1 && position >= 0 && (
+            <div className="flex items-center gap-1.5">
+              <span className="tabular mr-1 text-sm text-muted-foreground">{position + 1} of {ranked.length}</span>
+              <Button size="icon" disabled={!previous} onClick={() => previous && navigate(candidateRoute(previous.id))} aria-label="Previous candidate" title="Previous candidate (K)"><ChevronUp /></Button>
+              <Button size="icon" disabled={!following} onClick={() => following && navigate(candidateRoute(following.id))} aria-label="Next candidate" title="Next candidate (J)"><ChevronDown /></Button>
+            </div>
+          )
+        }
         meta={
           <>
             {revealed && <span>Reviewed as {alias}</span>}
@@ -194,9 +244,9 @@ export default function CandidateDetail() {
               <div className="space-y-6">
                 <div className="flex flex-col gap-x-10 gap-y-4 sm:flex-row sm:items-start">
                   <div className="shrink-0 sm:w-36">
-                    <p className="tabular font-serif text-6xl leading-none tracking-tight">{Math.round(scoreValue)}</p>
+                    <p className="tabular font-serif text-6xl leading-none tracking-tight">{Math.round(shownScore)}</p>
                     <div className="mt-4 h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
-                      <div className="h-full rounded-full bg-foreground" style={{ width: `${Math.max(0, Math.min(100, scoreValue))}%` }} />
+                      <div className="h-full rounded-full bg-foreground" style={{ width: `${Math.max(0, Math.min(100, shownScore))}%` }} />
                     </div>
                     <p className="mt-2 text-xs text-muted-foreground">Match out of 100{job.data ? ` for ${job.data.title}` : ''}</p>
                   </div>
@@ -316,11 +366,15 @@ export default function CandidateDetail() {
               {revealed ? (
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
-                    <Avatar name={candidate.candidateName} size="lg" />
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{candidate.candidateName}</p>
-                      <a href={`mailto:${candidate.candidateEmail}`} className="block truncate text-sm text-brand hover:underline">{candidate.candidateEmail}</a>
-                      {candidate.phone && <p className="text-sm text-muted-foreground">{candidate.phone}</p>}
+                    <span className="relative flex overflow-hidden rounded-full">
+                      <Avatar name={candidate.candidateName} size="lg" />
+                      {/* The bar that covered this person leaves, once, at the moment of the reveal. */}
+                      {justRevealed && <span className="hb-bar-leaving absolute left-[14%] top-[39%] h-[22%] w-[72%] rounded-full bg-foreground" aria-hidden />}
+                    </span>
+                    <div className={cn('min-w-0', justRevealed && '[&>*]:animate-rise')}>
+                      <p className="truncate font-medium [animation-delay:250ms]">{candidate.candidateName}</p>
+                      <a href={`mailto:${candidate.candidateEmail}`} className="block truncate text-sm text-brand [animation-delay:350ms] hover:underline">{candidate.candidateEmail}</a>
+                      {candidate.phone && <p className="text-sm text-muted-foreground [animation-delay:450ms]">{candidate.phone}</p>}
                     </div>
                   </div>
                   {candidate.hasResumeFile ? (
@@ -394,6 +448,33 @@ export default function CandidateDetail() {
             <Button onClick={() => setRevealOpen(false)}>Cancel</Button>
             <Button variant="primary" loading={reveal.isPending} onClick={() => reveal.mutate()}>Reveal identity</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <p className="hidden items-center gap-1.5 text-xs text-muted-foreground md:flex">
+        Press <Kbd>?</Kbd> for keyboard shortcuts
+      </p>
+
+      <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Keyboard shortcuts</DialogTitle>
+            <DialogDescription>Work through a job's candidates without leaving the keyboard.</DialogDescription>
+          </DialogHeader>
+          <dl className="divide-y text-sm">
+            {[
+              ['J', 'Next candidate'],
+              ['K', 'Previous candidate'],
+              ['S', 'Add to shortlist, or move up from backup'],
+              ['R', 'Reject'],
+              ['?', 'Show this list'],
+            ].map(([key, action]) => (
+              <div key={key} className="flex items-center justify-between py-2.5">
+                <dt>{action}</dt>
+                <dd><Kbd>{key}</Kbd></dd>
+              </div>
+            ))}
+          </dl>
         </DialogContent>
       </Dialog>
 

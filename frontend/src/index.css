@@ -129,7 +129,89 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+/*
+ * Illustration motion. Each shape carries its own timing in custom properties (set in
+ * Redaction.tsx); these rules say what the timing drives.
+ */
+@layer components {
+  /* A person: arrives with a small overshoot, then drifts slowly, and grows when pointed at. */
+  .hb-person {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: scale 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation:
+      hb-arrive 800ms cubic-bezier(0.2, 0.9, 0.3, 1.2) var(--hb-delay, 0ms) backwards,
+      hb-drift var(--hb-dur, 9s) ease-in-out calc(var(--hb-delay, 0ms) + 800ms) infinite alternate;
+  }
+  .hb-scene:has(.hb-person:hover) .hb-person:not(:hover) {
+    scale: 0.95;
+  }
+  .hb-scene .hb-person:hover {
+    scale: 1.07;
+  }
+
+  /* The bar sweeps across once everyone is in place. It ignores the pointer, so the people under it still respond. */
+  .hb-bar {
+    pointer-events: none;
+    animation: hb-sweep 700ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--hb-delay, 0ms) backwards;
+  }
+  /* The same bar, but it lands straight and then slips. */
+  .hb-bar-slipped {
+    pointer-events: none;
+    transform-box: fill-box;
+    transform-origin: center;
+    rotate: -13deg;
+    animation: hb-slip 1100ms cubic-bezier(0.3, 1.5, 0.5, 1) var(--hb-delay, 0ms) backwards;
+  }
+
+  /* Logo: pointing at the wordmark sends the bar across the circle once. */
+  .hb-wordmark:hover .hb-mark-bar {
+    animation: hb-pass 700ms cubic-bezier(0.6, 0, 0.2, 1);
+  }
+
+  /* Workspace reveal: the bar slides off the avatar and is gone. */
+  .hb-bar-leaving {
+    animation: hb-leave 700ms cubic-bezier(0.6, 0, 0.3, 1) 150ms forwards;
+  }
+
+  /* Loading placeholder: a soft band of light moving across. */
+  .hb-shimmer {
+    background-image: linear-gradient(100deg, hsl(var(--muted)) 35%, hsl(var(--background)) 50%, hsl(var(--muted)) 65%);
+    background-size: 220% 100%;
+    animation: hb-shimmer 1.6s linear infinite;
+  }
+}
+
+@keyframes hb-arrive {
+  from { transform: scale(0); }
+}
+@keyframes hb-drift {
+  to { translate: var(--hb-dx, 0px) var(--hb-dy, 0px); }
+}
+/* Uncovered from left to right, keeping its round ends the whole way (scaling would squash them). */
+@keyframes hb-sweep {
+  from { clip-path: inset(0 100% 0 0 round 28px); }
+  to { clip-path: inset(0 0 0 0 round 28px); }
+}
+@keyframes hb-slip {
+  0%, 55% { rotate: 0deg; translate: 0 -34px; }
+}
+@keyframes hb-pass {
+  0% { translate: 0 0; }
+  49.9% { translate: 66px 0; }
+  50% { translate: -66px 0; }
+  100% { translate: 0 0; }
+}
+@keyframes hb-leave {
+  to { translate: 170% 0; opacity: 0; }
+}
+@keyframes hb-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
 }
