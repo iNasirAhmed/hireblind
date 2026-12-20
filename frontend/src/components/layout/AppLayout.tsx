@@ -148,7 +148,7 @@ export default function AppLayout() {
   );
 
   return (
-    <div className="flex h-screen overflow-hidden bg-card">
+    <div className="relative flex h-screen overflow-hidden bg-card">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm">
         Skip to content
       </a>
@@ -181,7 +181,9 @@ export default function AppLayout() {
           <span className="truncate text-sm font-semibold">{user?.companyName || 'HireBlind'}</span>
         </header>
 
-        <main id="main" ref={mainRef} className="flex-1 overflow-y-auto">
+        {/* Positioned, so visually hidden (absolutely placed) content inside a page stays inside this
+            scroll area. Without it such content escapes the shell and makes the whole window scroll. */}
+        <main id="main" ref={mainRef} className="relative flex-1 overflow-y-auto">
           {/* Keyed by address, so each page arrives with the same short rise. */}
           <div key={pathname} className="mx-auto w-full max-w-5xl animate-rise space-y-9 px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
             <Outlet />
