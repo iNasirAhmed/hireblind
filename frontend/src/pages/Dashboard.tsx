@@ -10,6 +10,8 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
 import { Card, CardHeader, EmptyState, ErrorState, LoadingRows, PageHeader, Stat } from '@/components/ui/page';
 import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
+import { GettingStarted } from '@/components/hiring/GettingStarted';
+import { ApplicationsChart } from '@/components/hiring/ApplicationsChart';
 
 const RECENT_LIMIT = 6;
 
@@ -34,12 +36,14 @@ export default function Dashboard() {
     <>
       <PageHeader
         tabTitle="Overview"
-        title={user?.fullName ? `Welcome back, ${user.fullName.split(' ')[0]}` : 'Overview'}
+        title={user?.fullName ? `${campaigns.data?.length === 0 ? 'Welcome' : 'Welcome back'}, ${user.fullName.split(' ')[0]}` : 'Overview'}
         description="Where your open jobs and candidates stand right now."
         actions={isAdmin && (
           <Button variant="primary" onClick={() => navigate('/jobs/new')}><Plus /> New job</Button>
         )}
       />
+
+      {isAdmin && <GettingStarted />}
 
       <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Open jobs" value={figure(campaigns.isLoading, campaigns.isError, openJobs.length)} hint={`${jobs.filter((j) => j.status === 'DRAFT').length} in draft`} />
@@ -47,6 +51,8 @@ export default function Dashboard() {
         <Stat label="Awaiting a decision" value={figure(submissions.isLoading, submissions.isError, awaitingDecision)} hint="Scored, not yet shortlisted or rejected" />
         <Stat label="Flagged for review" value={figure(submissions.isLoading, submissions.isError, flagged)} hint="Possible attempts to manipulate scoring" />
       </div>
+
+      {candidates.length > 0 && <ApplicationsChart submissions={candidates} />}
 
       <div className="grid gap-x-12 gap-y-10 xl:grid-cols-2">
         <Card>

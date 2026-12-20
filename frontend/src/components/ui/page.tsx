@@ -137,7 +137,7 @@ export function ErrorState({ message, onRetry }: { message?: string; onRetry?: (
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded bg-muted', className)} aria-hidden />;
+  return <div className={cn('hb-shimmer rounded', className)} aria-hidden />;
 }
 
 /** Placeholder rows while a table or list loads. */

@@ -27,7 +27,7 @@ export function Score({ value, className }: { value?: number | null; className?:
     <span className={cn('inline-flex items-center gap-2', className)} title={`Match score ${rounded} out of 100`}>
       <span className="tabular w-7 text-right text-sm font-medium text-foreground">{rounded}</span>
       <span className="h-1.5 w-16 overflow-hidden rounded-full bg-muted" aria-hidden>
-        <span className={cn('block h-full rounded-full', bar)} style={{ width: `${Math.max(0, Math.min(100, rounded))}%` }} />
+        <span className={cn('block h-full origin-left animate-grow rounded-full', bar)} style={{ width: `${Math.max(0, Math.min(100, rounded))}%` }} />
       </span>
     </span>
   );
