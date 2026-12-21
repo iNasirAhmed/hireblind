@@ -40,11 +40,13 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
             "/api/auth/login",
             "/api/auth/refresh",
             "/api/auth/register",
-            "/api/auth/google",
             "/api/auth/accept-invite",
             "/api/auth/verify",
             "/api/auth/forgot-password",
-            "/api/auth/reset-password"
+            "/api/auth/reset-password",
+            "/api/auth/providers",
+            "/api/auth/email-code",
+            "/api/auth/email-code/verify"
     );
 
     private final SecretKey signingKey;
@@ -90,6 +92,11 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
 
     static boolean isPublic(HttpMethod method, String path) {
         if (PUBLIC_AUTH_PATHS.contains(path)) {
+            return true;
+        }
+        // Signing in through an outside provider: the redirects to and from it, and the call
+        // that collects the session. The visitor has no token yet at any of these steps.
+        if (path.startsWith("/api/auth/oauth/")) {
             return true;
         }
         // Job pages, a company's list of open roles, and the company name that heads it.

@@ -85,7 +85,9 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
         }
         return path.equals("/api/auth/login")
                 || path.equals("/api/auth/register")
-                || path.equals("/api/auth/google")
+                || path.equals("/api/auth/email-code")
+                || path.equals("/api/auth/email-code/verify")
+                || path.equals("/api/auth/oauth/complete")
                 || path.equals("/api/auth/accept-invite")
                 || path.equals("/api/auth/forgot-password")
                 || path.equals("/api/auth/reset-password")

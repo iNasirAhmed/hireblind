@@ -72,6 +72,21 @@ class JwtValidationFilterTest {
     }
 
     @Test
+    void signInWithoutAPasswordNeedsNoToken() {
+        for (MockServerHttpRequest request : java.util.List.of(
+                MockServerHttpRequest.get("/api/auth/providers").build(),
+                MockServerHttpRequest.post("/api/auth/email-code").build(),
+                MockServerHttpRequest.post("/api/auth/email-code/verify").build(),
+                MockServerHttpRequest.get("/api/auth/oauth/google/start").build(),
+                MockServerHttpRequest.get("/api/auth/oauth/linkedin/callback?code=c&state=s").build(),
+                MockServerHttpRequest.post("/api/auth/oauth/complete").build())) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(request);
+            filter.filter(exchange, chain).block();
+            assertThat(exchange.getResponse().getStatusCode()).as(request.getPath().value()).isNull();
+        }
+    }
+
+    @Test
     void doesNotTreatAuthMeAsPublic() {
         MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/auth/me"));
         filter.filter(exchange, chain).block();
