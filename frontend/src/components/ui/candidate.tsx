@@ -42,10 +42,22 @@ export function StageBadge({ submission }: { submission: Pick<Submission, 'pipel
  * A hidden candidate's reference. Every one begins with the same word, so the word is quiet
  * and the code, the part that tells candidates apart, carries the weight.
  */
-export function Reference({ submission, className }: { submission: Pick<Submission, 'id' | 'candidateLabel'>; className?: string }) {
+export function Reference({
+  submission,
+  className,
+  compact = false,
+}: {
+  submission: Pick<Submission, 'id' | 'candidateLabel'>;
+  className?: string;
+  /** Show the code alone, for narrow places where every item is plainly a candidate. */
+  compact?: boolean;
+}) {
   const alias = candidateAlias(submission);
   const split = alias.lastIndexOf(' ');
   if (split < 0) return <span className={cn('font-medium', className)}>{alias}</span>;
+  if (compact) {
+    return <span className={cn('tabular whitespace-nowrap font-medium tracking-wide text-foreground', className)} title={alias}>{alias.slice(split + 1)}</span>;
+  }
   return (
     <span className={cn('whitespace-nowrap', className)}>
       <span className="font-normal text-muted-foreground">{alias.slice(0, split)} </span>

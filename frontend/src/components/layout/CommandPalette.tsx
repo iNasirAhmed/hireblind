@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Dialog } from 'radix-ui';
-import { Briefcase, History, House, LogOut, Monitor, Moon, Plus, Search, SlidersHorizontal, Sun, UserPlus, UserRound, UsersRound } from 'lucide-react';
+import { Briefcase, ChartNoAxesColumn, History, House, LogOut, Monitor, Moon, Plus, Search, SlidersHorizontal, Sun, UserPlus, UserRound, UsersRound } from 'lucide-react';
 import { useCampaigns, useSubmissions } from '@/lib/queries';
 import { candidateAlias, candidateRoute, jobRoute, jobStatus } from '@/lib/display';
 import { useTheme } from '@/lib/theme';
@@ -66,6 +66,7 @@ export function CommandPalette({
       ...(isAdmin
         ? [
             { id: 'go-team', group: 'Go to', label: 'Team', icon: <UsersRound />, run: go('/team') },
+            { id: 'go-reports', group: 'Go to', label: 'Fairness report', keywords: 'bias blind', icon: <ChartNoAxesColumn />, run: go('/reports') },
             { id: 'go-audit', group: 'Go to', label: 'Audit log', keywords: 'history record', icon: <History />, run: go('/audit') },
           ]
         : []),

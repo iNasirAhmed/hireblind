@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronUp, Download, ExternalLink, Eye, Lock, Minus, ShieldAlert } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Download, ExternalLink, Eye, Lock, Minus, ShieldAlert, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { canDecide, hasAdminPrivileges } from '@/lib/roles';
@@ -11,7 +11,7 @@ import { useCountUp } from '@/lib/motion';
 import { useAction } from '@/lib/useAction';
 import { STAGES, candidateAlias, candidateRoute, formatRelativeDay, formatDateTime, hostLabel, jobRoute, processingStatus, sentenceCase, stageKey } from '@/lib/display';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
-import type { CandidateNote, CandidateProfile, CandidateScore, Submission } from '@/lib/types';
+import type { CandidateAnswer, CandidateNote, CandidateProfile, CandidateScore, Submission } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/input';
@@ -22,6 +22,8 @@ import { PlatformIcon } from '@/components/ui/platform-icon';
 import { toast } from '@/components/ui/toast';
 import { Kbd } from '@/components/ui/kbd';
 import { RejectDialog } from '@/components/hiring/RejectDialog';
+import { InterviewPanel } from '@/components/hiring/InterviewPanel';
+import { Field, Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 interface ProfileLink {
@@ -52,6 +54,8 @@ export default function CandidateDetail() {
   const [revealOpen, setRevealOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const [eraseConfirm, setEraseConfirm] = useState('');
   // True only for a reveal made on this visit, so the reveal animation never replays on a reload.
   const [justRevealed, setJustRevealed] = useState(false);
   const navigate = useNavigate();
@@ -73,6 +77,11 @@ export default function CandidateDetail() {
     queryKey: ['submission', id, 'score'],
     queryFn: () => api.get(`/submissions/${id}/score`).then((res) => res.data),
     enabled: !!candidate?.currentScoreId,
+  });
+  const answers = useQuery<CandidateAnswer[]>({
+    queryKey: ['submission', id, 'answers'],
+    queryFn: () => api.get(`/submissions/${id}/answers`).then((res) => res.data),
+    enabled: !!candidate,
   });
   const notes = useQuery<CandidateNote[]>({
     queryKey: ['submission', id, 'notes'],
@@ -100,8 +109,15 @@ export default function CandidateDetail() {
     success: 'Candidate moved to the shortlist.',
     invalidate: refresh,
   });
-  const reject = useAction<string>({
-    run: (reason) => api.post(`/submissions/${id}/shortlist/reject`, { reason }),
+  const erase = useAction({
+    run: () => api.delete(`/submissions/${id}`),
+    success: 'The candidate\'s data was erased.',
+    failure: 'The data could not be erased.',
+    invalidate: [['submissions'], ['submission-stats']],
+    onDone: () => navigate(candidate?.campaignId ? jobRoute(candidate.campaignId) : '/candidates', { replace: true }),
+  });
+  const reject = useAction<{ reason: string; notify: boolean }>({
+    run: ({ reason, notify }) => api.post(`/submissions/${id}/shortlist/reject`, { reason, notifyCandidate: notify }),
     success: 'Candidate rejected.',
     invalidate: refresh,
     onDone: () => setRejectOpen(false),
@@ -140,7 +156,7 @@ export default function CandidateDetail() {
         : currentStage === 'BUFFER'
           ? () => moveToPrimary.mutate()
           : undefined),
-    r: mayDecide && currentStage !== null && currentStage !== 'REJECTED' && (() => setRejectOpen(true)),
+    r: mayDecide && currentStage !== null && currentStage !== 'REJECTED' && currentStage !== 'HIRED' && (() => setRejectOpen(true)),
     '?': () => setHelpOpen(true),
   });
 
@@ -272,6 +288,10 @@ export default function CandidateDetail() {
             )}
           </section>
 
+          {(stage === 'PRIMARY' || stage === 'HIRED') && candidate.campaignId && (
+            <InterviewPanel candidate={candidate} job={job.data} mayDecide={mayDecide} isAdmin={isAdmin} />
+          )}
+
           <Card>
             <CardHeader title="Background" description="Extracted from the application. Details that could identify the candidate are withheld." />
             <CardBody className="space-y-5">
@@ -297,6 +317,22 @@ export default function CandidateDetail() {
               </div>
             </CardBody>
           </Card>
+
+          {answers.data && answers.data.length > 0 && (
+            <Card>
+              <CardHeader title="Application answers" description="What the candidate wrote on the application form." />
+              <dl className="divide-y">
+                {answers.data.map((answer) => (
+                  <div key={answer.questionId} className="py-4">
+                    <dt className="text-sm text-muted-foreground">
+                      {job.data?.screeningQuestions.find((question) => question.id === answer.questionId)?.questionText ?? 'Question'}
+                    </dt>
+                    <dd className="mt-1.5 max-w-prose whitespace-pre-wrap text-sm leading-7">{answer.answerText?.trim() || <span className="text-muted-foreground">No answer</span>}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Card>
+          )}
 
           {links.length > 0 && (
             <Card>
@@ -421,9 +457,18 @@ export default function CandidateDetail() {
                 <span className="font-medium">{STAGES[stage].label}.</span>{' '}
                 <span className="text-muted-foreground">{STAGES[stage].description}.</span>
               </p>
+              {stage === 'REJECTED' && candidate.rejectionReason && (
+                <p className="text-sm leading-6">
+                  <span className="block text-xs text-muted-foreground">Reason given{candidate.rejectedAt ? `, ${formatRelativeDay(candidate.rejectedAt).toLowerCase()}` : ''}</span>
+                  {candidate.rejectionReason}
+                </p>
+              )}
+              {stage === 'PRIMARY' && candidate.currentStageName && (
+                <p className="text-sm text-muted-foreground">Interviewing: <span className="font-medium text-foreground">{candidate.currentStageName}</span></p>
+              )}
               {!mayDecide ? (
-                <p className="text-xs text-muted-foreground">Your role can view candidates but not change their stage.</p>
-              ) : stage === 'REJECTED' ? null : (
+                <p className="text-xs text-muted-foreground">Your role can view candidates and give interview feedback, but not change their stage.</p>
+              ) : stage === 'REJECTED' || stage === 'HIRED' ? null : (
                 <div className="flex flex-col gap-2">
                   {stage === 'SCREENED' && (
                     candidate.campaignId ? (
@@ -440,6 +485,16 @@ export default function CandidateDetail() {
               )}
             </div>
           </section>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => { setEraseConfirm(''); setEraseOpen(true); }}
+              className="flex items-center gap-2 px-1 text-sm text-muted-foreground hover:text-danger"
+            >
+              <Trash2 className="size-4" aria-hidden /> Erase this candidate's data
+            </button>
+          )}
         </aside>
       </div>
 
@@ -485,7 +540,25 @@ export default function CandidateDetail() {
         </DialogContent>
       </Dialog>
 
-      <RejectDialog open={rejectOpen} candidate={alias} pending={reject.isPending} onCancel={() => setRejectOpen(false)} onConfirm={(reason) => reject.mutate(reason)} />
+      <Dialog open={eraseOpen} onOpenChange={setEraseOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Erase everything held about {alias}?</DialogTitle>
+            <DialogDescription>
+              Their application, resume, answers, score, notes and interview feedback are deleted for good. Use this when a candidate asks for their data to be removed. The audit log keeps a record that an erasure happened, without their details.
+            </DialogDescription>
+          </DialogHeader>
+          <Field label={`Type ${alias.split(' ').pop()} to confirm`} htmlFor="erase-confirm">
+            <Input id="erase-confirm" value={eraseConfirm} onChange={(e) => setEraseConfirm(e.target.value)} autoComplete="off" />
+          </Field>
+          <DialogFooter>
+            <Button onClick={() => setEraseOpen(false)}>Cancel</Button>
+            <Button variant="danger" loading={erase.isPending} disabled={eraseConfirm.trim().toUpperCase() !== alias.split(' ').pop()?.toUpperCase()} onClick={() => erase.mutate()}>Erase data</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <RejectDialog open={rejectOpen} candidate={alias} pending={reject.isPending} onCancel={() => setRejectOpen(false)} onConfirm={(reason, notify) => reject.mutate({ reason, notify })} />
     </>
   );
 }

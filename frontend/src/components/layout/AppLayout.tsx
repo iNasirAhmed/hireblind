@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { DropdownMenu } from 'radix-ui';
-import { Briefcase, ChevronsUpDown, History, House, LogOut, Menu, Plus, Search, SlidersHorizontal, UserRound, UsersRound, X } from 'lucide-react';
+import { Briefcase, ChartNoAxesColumn, ChevronsUpDown, History, House, LogOut, Menu, Plus, Search, SlidersHorizontal, UserRound, UsersRound, X } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { hasAdminPrivileges } from '@/lib/roles';
 import { useCampaigns, useSubmissionStats } from '@/lib/queries';
@@ -56,6 +56,7 @@ export default function AppLayout() {
     isAdmin
       ? [
           { label: 'Team', to: '/team', icon: UsersRound },
+          { label: 'Fairness report', to: '/reports', icon: ChartNoAxesColumn },
           { label: 'Audit log', to: '/audit', icon: History },
         ]
       : [],

@@ -13,6 +13,10 @@ import LandingPage from '@/pages/LandingPage';
 import Login from '@/pages/Login';
 const Register = lazy(() => import('@/pages/Register'));
 const AcceptInvite = lazy(() => import('@/pages/AcceptInvite'));
+const ForgotPassword = lazy(() => import('@/pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
+const Careers = lazy(() => import('@/pages/Careers'));
+const Reports = lazy(() => import('@/pages/Reports'));
 const PublicApplication = lazy(() => import('@/pages/PublicApplication'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
@@ -68,7 +72,10 @@ export default function App() {
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
               <Route path="/accept-invite" element={<AcceptInvite />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/apply/:slug" element={<PublicApplication />} />
+              <Route path="/careers/:company" element={<Careers />} />
               <Route path="/campaigns" element={<LegacyCampaignRedirect />} />
               <Route path="/campaigns/:id" element={<LegacyCampaignRedirect />} />
 
@@ -83,6 +90,7 @@ export default function App() {
                 <Route path="/candidates/:id" element={<CandidateDetail />} />
                 <Route path="/team" element={<AdminOnly><TeamSettings /></AdminOnly>} />
                 <Route path="/audit" element={<AdminOnly><AuditLog /></AdminOnly>} />
+                <Route path="/reports" element={<AdminOnly><Reports /></AdminOnly>} />
                 <Route path="/settings" element={<Settings />}>
                   <Route path="profile" element={<ProfileSettings />} />
                   <Route path="company" element={<AdminOnly><CompanySettings /></AdminOnly>} />

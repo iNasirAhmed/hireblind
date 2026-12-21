@@ -56,6 +56,35 @@ On a candidate page: `J` / `K` next and previous candidate for the same job, `S`
 * **Candidates** list: filters are kept in the address so a view can be shared, and the list
   exports to CSV with no identity fields.
 
+## Hiring beyond the shortlist
+
+* **Interviews**: a shortlisted candidate moves through the job's interview steps (candidate
+  page, and the Interviews board on the job). Anyone on the team can leave feedback for a step;
+  an interviewer sees colleagues' feedback only after giving their own.
+* **Outcome**: an admin marks a candidate as hired. Rejecting can email the candidate a short
+  note without showing the recruiter their address.
+* **Application answers** and the **rejection reason** are shown on the candidate page.
+* **Erase data**: an admin can permanently remove everything held about one candidate.
+* **Fairness report** (`/reports`): how many shortlist and reject decisions were made before
+  the identity was revealed, measured from the audit log.
+
+## Public pages
+
+* **Application form** (`/apply/:slug`): the resume is uploaded as a PDF or Word file and the
+  application is scored in the background. A link can be given instead, but is not scored.
+* **Careers page** (`/careers/:company`): every open role at one company.
+* **Forgot password** (`/forgot-password`, `/reset-password`).
+
+## Tests
+
+```bash
+npm test         # unit tests (Vitest, simulated browser)
+```
+
+Tests sit beside the code as `*.test.ts(x)`. They cover the rules that are easy to break
+quietly: how a stage is derived, date wording, CSV escaping, form messages, and the shared
+components. CI runs lint, tests and the build on every pull request.
+
 ## Conventions
 
 * Every request state is handled: loading (skeleton), empty, and error with a retry.

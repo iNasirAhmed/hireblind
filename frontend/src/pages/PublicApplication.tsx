@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { ArrowUpRight } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePageTitle } from '@/lib/usePageTitle';
 import { useAction } from '@/lib/useAction';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
-import type { ScreeningQuestion } from '@/lib/types';
+import type { PublicJobSummary, ScreeningQuestion } from '@/lib/types';
+import { FileDrop } from '@/components/ui/file-drop';
 import { Button } from '@/components/ui/button';
 import { Form } from '@/components/ui/form';
 import { Field, Input, Select, Textarea } from '@/components/ui/input';
@@ -64,26 +66,50 @@ export default function PublicApplication() {
     enabled: !!slug,
   });
 
+  // The company's other open roles, for someone who is a better fit for one of those.
+  const more = useQuery<PublicJobSummary[]>({
+    queryKey: ['public-job', slug, 'more'],
+    queryFn: () => api.get(`/campaigns/public/${slug}/more`).then((res) => res.data),
+    enabled: !!job.data,
+  });
+
+  const [resume, setResume] = useState<File | null>(null);
+  const [useLink, setUseLink] = useState(false);
+  const [resumeError, setResumeError] = useState('');
+
   const apply = useAction({
-    run: () =>
-      api.post('/submissions/apply', {
+    run: () => {
+      const application = {
         campaignId: job.data!.id,
         candidateName: values.fullName?.trim(),
         candidateEmail: values.email?.trim(),
         candidatePhone: values.phone?.trim() || undefined,
-        resumeUrl: values.resumeUrl?.trim(),
+        resumeUrl: useLink ? values.resumeUrl?.trim() : undefined,
         answers: job.data!.screeningQuestions.map((q) => ({ questionId: q.id, answerText: values[q.id] ?? '' })),
-      }),
+      };
+      if (useLink || !resume) return api.post('/submissions/apply', application);
+      // With a file, the form fields travel as a JSON part beside it.
+      const body = new FormData();
+      body.append('application', new Blob([JSON.stringify(application)], { type: 'application/json' }));
+      body.append('resume', resume);
+      return api.post('/submissions/apply', body);
+    },
     failure: 'Your application could not be submitted. Please try again.',
     onDone: () => setSubmitted(true),
   });
 
-  usePageTitle(job.data ? `Apply: ${job.data.title}` : undefined);
-
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (!useLink && !resume) {
+      setResumeError('Upload your resume to apply.');
+      document.getElementById('resume')?.focus();
+      return;
+    }
+    setResumeError('');
     apply.mutate();
   };
+
+  usePageTitle(job.data ? `Apply: ${job.data.title}` : undefined);
 
   if (job.isLoading) {
     return <Shell><div className="space-y-6" role="status" aria-label="Loading"><Skeleton className="h-12 w-2/3" /><Skeleton className="h-64 w-full" /></div></Shell>;
@@ -159,9 +185,29 @@ export default function PublicApplication() {
             <Input id="phone" type="tel" value={values.phone ?? ''} onChange={(e) => set('phone', e.target.value)} maxLength={50} autoComplete="tel" />
           </Field>
         </div>
-        <Field label="Link to your resume" htmlFor="resumeUrl" required hint="A public link to your resume or portfolio, starting with https://">
-          <Input id="resumeUrl" type="url" value={values.resumeUrl ?? ''} onChange={(e) => set('resumeUrl', e.target.value)} maxLength={2048} placeholder="https://" required />
-        </Field>
+        {useLink ? (
+          <Field label="Link to your resume" htmlFor="resumeUrl" required hint="A public link, starting with https://. A linked resume is kept with your application but is not scored automatically.">
+            <Input id="resumeUrl" type="url" value={values.resumeUrl ?? ''} onChange={(e) => set('resumeUrl', e.target.value)} maxLength={2048} placeholder="https://" required />
+          </Field>
+        ) : (
+          <div className="space-y-1.5">
+            <label htmlFor="resume" className="block text-sm font-medium">Resume<span className="ml-0.5 text-danger" aria-hidden>*</span></label>
+            <FileDrop
+              id="resume"
+              file={resume}
+              onChange={(file) => { setResume(file); setResumeError(''); }}
+              extensions={['.pdf', '.docx']}
+              maxBytes={5 * 1024 * 1024}
+              description="PDF or Word (.docx), up to 5 MB"
+              error={resumeError}
+            />
+          </div>
+        )}
+        <p className="-mt-3 text-sm">
+          <button type="button" className="text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => { setUseLink(!useLink); setResumeError(''); }}>
+            {useLink ? 'Upload a file instead' : 'Give a link to your resume instead'}
+          </button>
+        </p>
 
         {data.screeningQuestions.map((question) => (
           <Field key={question.id} label={question.questionText} htmlFor={question.id} required={question.isRequired}>
@@ -183,6 +229,25 @@ export default function PublicApplication() {
           <Button type="submit" variant="primary" size="lg" loading={apply.isPending}>Submit application</Button>
         </div>
       </Form>
+
+      {more.data && more.data.length > 0 && (
+        <section className="mt-16 border-t pt-10" aria-labelledby="more-roles">
+          <h2 id="more-roles" className="font-serif text-2xl font-normal">Other open roles here</h2>
+          <ul className="mt-4 divide-y">
+            {more.data.map((role) => (
+              <li key={role.id}>
+                <Link to={`/apply/${role.publicSlug}`} className="-mx-3 flex items-center justify-between gap-4 rounded-md px-3 py-3.5 hover:bg-background">
+                  <span className="min-w-0">
+                    <span className="block truncate text-md font-medium">{role.title}</span>
+                    <span className="block truncate text-sm text-muted-foreground">{[role.department, role.employmentType, role.locationType].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </Shell>
   );
 }

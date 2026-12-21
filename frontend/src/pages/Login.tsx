@@ -85,6 +85,9 @@ export default function Login() {
         <Field label="Password" htmlFor="password">
           <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </Field>
+        <p className="-mt-1 text-right text-sm">
+          <Link to="/forgot-password" className="text-muted-foreground hover:text-foreground hover:underline">Forgot your password?</Link>
+        </p>
         <Button type="submit" variant="primary" className="w-full" loading={loading}>Sign in</Button>
         {GOOGLE_SIGN_IN_ENABLED && (
           <>

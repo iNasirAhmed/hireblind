@@ -17,7 +17,8 @@ export function useFieldError(id?: string): string | undefined {
 type Control = HTMLInputElement | HTMLTextAreaElement;
 
 function labelFor(form: HTMLFormElement, id: string): string {
-  const label = form.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(id)}"]`);
+  // Compared in code, not in a selector, so an id with unusual characters cannot break the lookup.
+  const label = Array.from(form.querySelectorAll('label')).find((candidate) => candidate.htmlFor === id);
   return label?.firstChild?.textContent?.trim() ?? '';
 }
 
