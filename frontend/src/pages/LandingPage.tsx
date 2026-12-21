@@ -76,15 +76,15 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-card">
-      <header className="flex h-20 items-center justify-between px-5 sm:px-8">
-        <Wordmark className="gap-2.5 text-xl [&_svg]:size-9" />
-        <nav className="flex items-center gap-6 text-md" aria-label="Account">
+      <header className="flex h-16 items-center justify-between gap-3 px-5 sm:h-20 sm:px-8">
+        <Wordmark className="text-lg [&_svg]:size-8 sm:gap-2.5 sm:text-xl sm:[&_svg]:size-9" />
+        <nav className="flex items-center gap-4 whitespace-nowrap text-md sm:gap-6" aria-label="Account">
           {signedIn ? (
             <Link to="/dashboard" className="hover:underline hover:underline-offset-4">Open workspace</Link>
           ) : (
             <>
               <Link to="/login" className="hover:underline hover:underline-offset-4">Sign in</Link>
-              <Link to="/register" className="hover:underline hover:underline-offset-4">Create workspace</Link>
+              <Link to="/register" className="hidden hover:underline hover:underline-offset-4 sm:inline">Create workspace</Link>
             </>
           )}
           <ThemeSwitch />
