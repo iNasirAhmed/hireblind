@@ -7,4 +7,4 @@ public record LoginResponse(
         String accessToken,
         String refreshToken,
         UserResponse user
-) implements GoogleAuthResult {}
+) implements SignInResult {}

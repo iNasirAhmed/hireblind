@@ -10,6 +10,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -29,6 +30,10 @@ public class JwtService {
     public static final String TYPE_PASSWORD_RESET = "password_reset";
     /** Claim tying a reset token to the password it was issued for. */
     public static final String CLAIM_PASSWORD_FINGERPRINT = "pwd";
+    /** Carries who an outside provider signed in, between the provider's reply and our own sign-in. */
+    public static final String TYPE_EXTERNAL_IDENTITY = "external_identity";
+    /** Long enough to type a company name on the way to a new workspace; no longer. */
+    public static final Duration EXTERNAL_IDENTITY_TTL = Duration.ofMinutes(15);
 
     private final SecretKey signingKey;
     private final long accessTokenExpirationMs;
@@ -85,6 +90,47 @@ public class JwtService {
                 .expiration(new Date(now.getTime() + passwordResetTokenTtl.toMillis()))
                 .signWith(signingKey)
                 .compact();
+    }
+
+    /**
+     * A short-lived record that an outside provider has signed this person in. It is not a
+     * session: it can only be traded for one, or for a new workspace, by the sign-in endpoint.
+     */
+    public String generateIdentityToken(ExternalIdentity identity) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("type", TYPE_EXTERNAL_IDENTITY);
+        claims.put("provider", identity.provider());
+        claims.put("provider_name", identity.providerName());
+        claims.put("email", identity.email());
+        if (identity.name() != null) {
+            claims.put("name", identity.name());
+        }
+        if (identity.picture() != null) {
+            claims.put("picture", identity.picture());
+        }
+        Date now = new Date();
+        return Jwts.builder()
+                .subject(identity.subject())
+                .claims(claims)
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + EXTERNAL_IDENTITY_TTL.toMillis()))
+                .signWith(signingKey)
+                .compact();
+    }
+
+    /**
+     * @throws io.jsonwebtoken.JwtException if the token is invalid or expired
+     * @throws InvalidCredentialsException  if the token is of another type
+     */
+    public ExternalIdentity parseIdentityToken(String token) {
+        Claims claims = validateToken(token, TYPE_EXTERNAL_IDENTITY);
+        return new ExternalIdentity(
+                claims.get("provider", String.class),
+                claims.get("provider_name", String.class),
+                claims.getSubject(),
+                claims.get("email", String.class),
+                claims.get("name", String.class),
+                claims.get("picture", String.class));
     }
 
     /**

@@ -61,4 +61,18 @@ class JwtServiceTest {
         assertEquals(testUserId.toString(),
                 jwtService.validateToken(refresh, JwtService.TYPE_REFRESH).getSubject());
     }
+
+    @Test
+    @DisplayName("An identity token carries the provider's answer and is only an identity token")
+    void identityTokenRoundTrip() {
+        ExternalIdentity identity = new ExternalIdentity("google", "Google", "108", "maya@example.com", "Maya Rao", null);
+        String token = jwtService.generateIdentityToken(identity);
+
+        assertEquals(identity, jwtService.parseIdentityToken(token));
+        // It must never pass for a session, nor a session token for an identity.
+        assertEquals("external_identity", jwtService.validateToken(token).get("type"));
+        assertThrows(InvalidCredentialsException.class, () -> jwtService.validateToken(token, JwtService.TYPE_ACCESS));
+        String access = jwtService.generateAccessToken(testUserId, "maya@example.com", "OWNER", UUID.randomUUID());
+        assertThrows(InvalidCredentialsException.class, () -> jwtService.parseIdentityToken(access));
+    }
 }

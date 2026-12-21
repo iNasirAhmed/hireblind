@@ -54,9 +54,13 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/auth/login", "/auth/refresh", "/auth/register",
-                                "/auth/google", "/auth/accept-invite", "/auth/verify",
-                                "/auth/forgot-password", "/auth/reset-password").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/tenants/public/**").permitAll()
+                                "/auth/accept-invite", "/auth/verify",
+                                "/auth/forgot-password", "/auth/reset-password",
+                                "/auth/email-code", "/auth/email-code/verify",
+                                "/auth/oauth/complete").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/auth/providers", "/auth/oauth/*/start", "/auth/oauth/*/callback",
+                                "/tenants/public/**").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/health", "/actuator/info").permitAll()
                         .anyRequest().authenticated()
                 )

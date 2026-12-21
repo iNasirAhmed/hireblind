@@ -3,9 +3,6 @@ package com.hireblind.iam.controller;
 import com.hireblind.iam.dto.AcceptInvitationRequest;
 import com.hireblind.iam.dto.ForgotPasswordRequest;
 import com.hireblind.iam.dto.ResetPasswordRequest;
-import com.hireblind.iam.dto.GoogleAuthRequest;
-import com.hireblind.iam.dto.GoogleAuthResult;
-import com.hireblind.iam.dto.GoogleRegistrationPrompt;
 import com.hireblind.iam.dto.LoginRequest;
 import com.hireblind.iam.dto.LoginResponse;
 import com.hireblind.iam.dto.RefreshRequest;
@@ -14,7 +11,6 @@ import com.hireblind.iam.dto.RegistrationResponse;
 import com.hireblind.iam.dto.UserResponse;
 import com.hireblind.iam.security.AuthenticatedUser;
 import com.hireblind.iam.service.AuthService;
-import com.hireblind.iam.service.GoogleAuthService;
 import com.hireblind.iam.service.PasswordResetService;
 import com.hireblind.iam.service.TeamService;
 import jakarta.validation.Valid;
@@ -29,22 +25,21 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Authentication endpoints: password and Google sign-in, token refresh, registration,
- * invitation acceptance and the current-user profile.
+ * Authentication endpoints: password sign-in, token refresh, registration, invitation
+ * acceptance and the current-user profile. Signing in with an emailed code or an outside
+ * provider is in {@link SignInController}.
  */
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
 
     private final AuthService authService;
-    private final GoogleAuthService googleAuthService;
     private final TeamService teamService;
     private final PasswordResetService passwordResetService;
 
-    public AuthController(AuthService authService, GoogleAuthService googleAuthService, TeamService teamService,
+    public AuthController(AuthService authService, TeamService teamService,
                           PasswordResetService passwordResetService) {
         this.authService = authService;
-        this.googleAuthService = googleAuthService;
         this.teamService = teamService;
         this.passwordResetService = passwordResetService;
     }
@@ -70,16 +65,6 @@ public class AuthController {
     @PostMapping("/refresh")
     public LoginResponse refresh(@Valid @RequestBody RefreshRequest request) {
         return authService.refresh(request.refreshToken());
-    }
-
-    @PostMapping("/google")
-    public ResponseEntity<GoogleAuthResult> googleAuth(@Valid @RequestBody GoogleAuthRequest request) {
-        GoogleAuthResult result = googleAuthService.authenticateWithGoogle(request);
-        if (result instanceof GoogleRegistrationPrompt) {
-            // New user: the client must collect a company name and call again.
-            return ResponseEntity.status(HttpStatus.PRECONDITION_REQUIRED).body(result);
-        }
-        return ResponseEntity.ok(result);
     }
 
     @PostMapping("/register")

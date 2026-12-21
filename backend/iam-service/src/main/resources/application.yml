@@ -38,6 +38,41 @@ app:
   public-url: ${APP_PUBLIC_URL:http://localhost:5173}
   mail:
     from: ${MAIL_FROM:HireBlind <no-reply@hireblind.local>}
+  sign-in:
+    # The path the API is served under on the public URL (the gateway's prefix).
+    api-path: /api
+    # 6-digit codes sent by email. Offered only while outgoing email is configured.
+    code:
+      ttl: ${SIGN_IN_CODE_TTL:PT10M}
+      max-attempts: 5
+      resend-after: PT30S
+      max-per-hour: 10
+    # Outside providers. One is offered once its client id and secret are both set, and its
+    # return address is registered with the provider:
+    #   <APP_PUBLIC_URL>/api/auth/oauth/<provider>/callback
+    # The addresses below are the ones each provider publishes in its OpenID configuration.
+    providers:
+      google:
+        name: Google
+        order: 1
+        client-id: ${GOOGLE_CLIENT_ID:}
+        client-secret: ${GOOGLE_CLIENT_SECRET:}
+        authorization-uri: https://accounts.google.com/o/oauth2/v2/auth
+        token-uri: https://oauth2.googleapis.com/token
+        user-info-uri: https://openidconnect.googleapis.com/v1/userinfo
+        scope: openid email profile
+        authorization-params:
+          # Let people with several Google accounts choose one, every time.
+          prompt: select_account
+      linkedin:
+        name: LinkedIn
+        order: 2
+        client-id: ${LINKEDIN_CLIENT_ID:}
+        client-secret: ${LINKEDIN_CLIENT_SECRET:}
+        authorization-uri: https://www.linkedin.com/oauth/v2/authorization
+        token-uri: https://www.linkedin.com/oauth/v2/accessToken
+        user-info-uri: https://api.linkedin.com/v2/userinfo
+        scope: openid profile email
 
 jwt:
   # Required. Must be identical across all services and at least 32 bytes long.
@@ -47,9 +82,6 @@ jwt:
   invitation-token-ttl: ${JWT_INVITATION_TOKEN_TTL:P7D}
   password-reset-token-ttl: ${JWT_PASSWORD_RESET_TOKEN_TTL:PT30M}
 
-google:
-  # OAuth client id used by the frontend. Google sign-in is disabled when empty.
-  client-id: ${GOOGLE_CLIENT_ID:}
 
 management:
   health:
