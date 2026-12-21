@@ -8,6 +8,7 @@ import com.hireblind.campaign.dto.CampaignResponse;
 import com.hireblind.campaign.dto.CampaignUpdateRequest;
 import com.hireblind.campaign.dto.PipelineStageDto;
 import com.hireblind.campaign.dto.PublicCampaignResponse;
+import com.hireblind.campaign.dto.PublicCampaignSummary;
 import com.hireblind.campaign.dto.ScreeningQuestionDto;
 import com.hireblind.campaign.entity.Campaign;
 import com.hireblind.campaign.entity.CampaignStatus;
@@ -188,6 +189,30 @@ public class CampaignService {
                 c.getDepartment(), c.getEmploymentType(), c.getLocationType(),
                 fromJson(c.getRequiredSkillsJson(), STRING_LIST, List.of()),
                 toQuestionDtos(c));
+    }
+
+    /**
+     * The other open roles at the company behind a public job. Keyed by the job's own link, so
+     * the job page can list them without the company's internal id ever leaving the service.
+     */
+    @Transactional(readOnly = true)
+    public List<PublicCampaignSummary> listPublicSiblings(String slug) {
+        Campaign job = campaignRepository.findByPublicSlugAndStatus(slug, CampaignStatus.ACTIVE)
+                .orElseThrow(() -> new NoSuchElementException("Job not found"));
+        return listPublicForTenant(job.getTenantId()).stream()
+                .filter(other -> !other.id().equals(job.getId()))
+                .toList();
+    }
+
+    /** A company's open roles, newest first, for its public careers page. Only published jobs appear. */
+    @Transactional(readOnly = true)
+    public List<PublicCampaignSummary> listPublicForTenant(UUID tenantId) {
+        return campaignRepository.findByTenantIdAndStatusOrderByCreatedAtDesc(tenantId, CampaignStatus.ACTIVE).stream()
+                .filter(c -> c.getPublicSlug() != null)
+                .map(c -> new PublicCampaignSummary(
+                        c.getId(), c.getTitle(), c.getDepartment(), c.getEmploymentType(), c.getLocationType(),
+                        c.getPublicSlug(), c.getCreatedAt()))
+                .toList();
     }
 
     // ── Internal (service-to-service) ────────────────────────────────────────

@@ -26,6 +26,16 @@ services:
       api-gateway:
         condition: service_healthy
 
+  # Catches every email the services send, so invitations, password resets and messages to
+  # applicants can be read at http://localhost:8025 without a real mail account.
+  # To use it, set MAIL_HOST=mailpit and MAIL_PORT=1025 in .env.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: hireblind-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
   tunnel:
     image: cloudflare/cloudflared:latest
     container_name: hireblind-tunnel

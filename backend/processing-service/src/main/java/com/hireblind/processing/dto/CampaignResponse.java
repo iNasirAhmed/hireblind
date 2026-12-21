@@ -22,6 +22,16 @@ public class CampaignResponse {
     private Map<String, Object> screeningRules;
     private int totalVacancies = 1;
     private int bufferMultiplier = 2;
+    /** The job's interview steps, in order. */
+    private List<Stage> pipelineStages = List.of();
+
+    @Data
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class Stage {
+        private UUID id;
+        private String name;
+        private int orderIndex;
+    }
 
     public boolean isActive() {
         return "ACTIVE".equals(status);

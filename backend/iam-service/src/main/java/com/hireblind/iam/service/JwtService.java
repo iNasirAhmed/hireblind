@@ -26,11 +26,15 @@ public class JwtService {
     public static final String TYPE_REFRESH = "refresh";
     public static final String TYPE_INVITATION = "invitation";
     public static final String TYPE_VERIFICATION = "verification";
+    public static final String TYPE_PASSWORD_RESET = "password_reset";
+    /** Claim tying a reset token to the password it was issued for. */
+    public static final String CLAIM_PASSWORD_FINGERPRINT = "pwd";
 
     private final SecretKey signingKey;
     private final long accessTokenExpirationMs;
     private final long refreshTokenExpirationMs;
     private final Duration invitationTokenTtl;
+    private Duration passwordResetTokenTtl = Duration.ofMinutes(30);
 
     public JwtService(
             @Value("${jwt.secret}") String secret,
@@ -57,6 +61,30 @@ public class JwtService {
 
     public Duration getInvitationTokenTtl() {
         return invitationTokenTtl;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setPasswordResetTokenTtl(@Value("${jwt.password-reset-token-ttl:PT30M}") Duration ttl) {
+        this.passwordResetTokenTtl = ttl;
+    }
+
+    public Duration getPasswordResetTokenTtl() {
+        return passwordResetTokenTtl;
+    }
+
+    /**
+     * A short-lived token that lets its holder choose a new password. It carries a fingerprint
+     * of the current password hash, so it stops working as soon as the password changes.
+     */
+    public String generatePasswordResetToken(UUID userId, String passwordFingerprint) {
+        Date now = new Date();
+        return Jwts.builder()
+                .subject(userId.toString())
+                .claims(Map.of("type", TYPE_PASSWORD_RESET, CLAIM_PASSWORD_FINGERPRINT, passwordFingerprint))
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + passwordResetTokenTtl.toMillis()))
+                .signWith(signingKey)
+                .compact();
     }
 
     /**

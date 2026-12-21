@@ -28,8 +28,19 @@ export function TBody(props: ComponentProps<'tbody'>) {
   return <tbody className="divide-y" {...props} />;
 }
 
-export function Tr({ className, interactive, ...props }: ComponentProps<'tr'> & { interactive?: boolean }) {
-  return <tr className={cn(interactive && 'cursor-pointer hover:bg-background', className)} {...props} />;
+/** A row. An interactive row can be focused with Tab and opened with Enter, like a link. */
+export function Tr({ className, interactive, onKeyDown, ...props }: ComponentProps<'tr'> & { interactive?: boolean }) {
+  return (
+    <tr
+      tabIndex={interactive ? 0 : undefined}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (interactive && event.key === 'Enter' && event.target === event.currentTarget) event.currentTarget.click();
+      }}
+      className={cn(interactive && 'cursor-pointer outline-none hover:bg-background focus-visible:bg-background focus-visible:shadow-[inset_2px_0_0_hsl(var(--ring))]', className)}
+      {...props}
+    />
+  );
 }
 
 export function Td({ className, ...props }: ComponentProps<'td'>) {

@@ -3,11 +3,11 @@ import { Briefcase, Plus, Users } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { hasAdminPrivileges } from '@/lib/roles';
 import { useCampaigns, useSubmissionStats, useSubmissions } from '@/lib/queries';
-import { candidateAlias, candidateRoute, formatDate, jobRoute, jobStatus } from '@/lib/display';
+import { candidateRoute, formatDate, jobRoute, jobStatus } from '@/lib/display';
 import { getErrorMessage } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
+import { Avatar, Score, StageBadge, Reference } from '@/components/ui/candidate';
 import { Card, CardHeader, EmptyState, ErrorState, LoadingRows, PageHeader, Stat } from '@/components/ui/page';
 import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
 import { GettingStarted } from '@/components/hiring/GettingStarted';
@@ -104,7 +104,7 @@ export default function Dashboard() {
                   <Link to={candidateRoute(candidate.id)} className="-mx-3 flex items-center gap-3 rounded-md px-3 py-3 hover:bg-background">
                     <Avatar hidden />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{candidateAlias(candidate)}</p>
+                      <p className="truncate text-sm"><Reference submission={candidate} /></p>
                       <p className="truncate text-xs text-muted-foreground">{jobTitle(candidate.campaignId) || 'Not matched to a job'}</p>
                     </div>
                     <Score value={candidate.matchScore} />

@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Briefcase, Plus, Search } from 'lucide-react';
+import { Briefcase, Plus, Search, ExternalLink, Link2 } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { hasAdminPrivileges } from '@/lib/roles';
-import { useCampaigns, useSubmissionStats } from '@/lib/queries';
+import { useCampaigns, useSubmissionStats, useTenant } from '@/lib/queries';
 import { formatDate, jobRoute, jobStatus } from '@/lib/display';
 import { getErrorMessage } from '@/lib/errors';
 import type { CampaignStatus } from '@/lib/types';
 import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/toast';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Card, EmptyState, ErrorState, LoadingRows, PageHeader } from '@/components/ui/page';
@@ -34,8 +35,31 @@ export default function Campaigns() {
       .filter((job) => !query || [job.title, job.department, job.locationType, job.employmentType].some((v) => v?.toLowerCase().includes(query)));
   }, [jobs, filter, search]);
 
-  const newJobButton = isAdmin && (
-    <Button variant="primary" onClick={() => navigate('/jobs/new')}><Plus /> New job</Button>
+  // One public page lists every open role; it is the link to put on the company's own site.
+  const tenant = useTenant();
+  const careersUrl = tenant.data?.slug ? `${window.location.origin}/careers/${tenant.data.slug}` : null;
+  const copyCareersLink = async () => {
+    if (!careersUrl) return;
+    try {
+      await navigator.clipboard.writeText(careersUrl);
+      toast.success('Careers page link copied.');
+    } catch {
+      toast.error('Could not copy the link.');
+    }
+  };
+
+  const newJobButton = (
+    <>
+      {careersUrl && (
+        <>
+          <Button onClick={copyCareersLink} title={`Copy the link to your public careers page: ${careersUrl}`}><Link2 /> Careers page</Button>
+          <Button asChild size="icon" className="size-9" title="Open your careers page">
+            <a href={careersUrl} target="_blank" rel="noreferrer" aria-label="Open your careers page"><ExternalLink /></a>
+          </Button>
+        </>
+      )}
+      {isAdmin && <Button variant="primary" onClick={() => navigate('/jobs/new')}><Plus /> New job</Button>}
+    </>
   );
 
   return (

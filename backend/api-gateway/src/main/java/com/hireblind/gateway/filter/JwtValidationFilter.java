@@ -42,7 +42,9 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
             "/api/auth/register",
             "/api/auth/google",
             "/api/auth/accept-invite",
-            "/api/auth/verify"
+            "/api/auth/verify",
+            "/api/auth/forgot-password",
+            "/api/auth/reset-password"
     );
 
     private final SecretKey signingKey;
@@ -90,7 +92,9 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
         if (PUBLIC_AUTH_PATHS.contains(path)) {
             return true;
         }
-        if (HttpMethod.GET.equals(method) && path.startsWith("/api/campaigns/public/")) {
+        // Job pages, a company's list of open roles, and the company name that heads it.
+        if (HttpMethod.GET.equals(method)
+                && (path.startsWith("/api/campaigns/public/") || path.startsWith("/api/tenants/public/"))) {
             return true;
         }
         if (HttpMethod.POST.equals(method) && path.equals("/api/submissions/apply")) {

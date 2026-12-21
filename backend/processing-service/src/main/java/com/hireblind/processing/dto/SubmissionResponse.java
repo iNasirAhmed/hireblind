@@ -37,5 +37,11 @@ public record SubmissionResponse(
         /** Applicant-supplied resume link; only populated after an identity reveal. */
         String resumeUrl,
         /** Whether an ingested resume file is available for (post-reveal) download. */
-        boolean hasResumeFile
+        boolean hasResumeFile,
+        String rejectionReason,
+        Instant rejectedAt,
+        /** The interview step a shortlisted candidate is at, if any. */
+        UUID currentStageId,
+        String currentStageName,
+        Instant hiredAt
 ) {}

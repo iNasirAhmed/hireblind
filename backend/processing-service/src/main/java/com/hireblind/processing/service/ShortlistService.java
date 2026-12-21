@@ -7,8 +7,6 @@ import com.hireblind.processing.repository.SubmissionRepository;
 import com.hireblind.processing.security.AuthenticatedUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,16 +36,16 @@ public class ShortlistService {
     private final SubmissionRepository submissionRepository;
     private final CampaignClient campaignClient;
     private final AuditClient auditClient;
-    private final JavaMailSender mailSender;
+    private final Mailer mailer;
 
     public ShortlistService(SubmissionRepository submissionRepository,
                             CampaignClient campaignClient,
                             AuditClient auditClient,
-                            JavaMailSender mailSender) {
+                            Mailer mailer) {
         this.submissionRepository = submissionRepository;
         this.campaignClient = campaignClient;
         this.auditClient = auditClient;
-        this.mailSender = mailSender;
+        this.mailer = mailer;
     }
 
     /** Re-ranks every scored submission of the campaign into PRIMARY, BUFFER or SCREENED. */
@@ -102,7 +100,19 @@ public class ShortlistService {
     }
 
     public void rejectCandidate(UUID submissionId, String reason, AuthenticatedUser user) {
+        rejectCandidate(submissionId, reason, false, user);
+    }
+
+    /**
+     * Rejects a candidate. With {@code notifyCandidate} the system also emails them a short,
+     * courteous note. The person rejecting never sees the address it goes to, so a candidate
+     * can be told the outcome while still anonymous to the team.
+     */
+    public void rejectCandidate(UUID submissionId, String reason, boolean notifyCandidate, AuthenticatedUser user) {
         Submission submission = findInTenant(submissionId, user);
+        if (HiringService.STAGE_HIRED.equals(submission.getPipelineStage())) {
+            throw new IllegalStateException("This candidate has been hired and cannot be rejected");
+        }
         boolean wasPrimary = TIER_PRIMARY.equals(submission.getShortlistTier());
 
         submission.setPipelineStage(STAGE_REJECTED);
@@ -123,7 +133,20 @@ public class ShortlistService {
                     });
         }
 
-        auditClient.record(AuditClient.Event.byUser(user.tenantId(), user.actorLabel(), "CANDIDATE_REJECTED", "SUBMISSION", submissionId));
+        auditClient.record(AuditClient.Event.byUser(user.tenantId(), user.actorLabel(), "CANDIDATE_REJECTED", "SUBMISSION", submissionId)
+                .withMetadata(Map.of("candidateNotified", notifyCandidate && submission.getRawCandidateEmail() != null)));
+
+        if (notifyCandidate && submission.getRawCandidateEmail() != null) {
+            String role = submission.getCampaignId() == null ? "the role you applied for"
+                    : campaignClient.getForTenant(submission.getCampaignId(), user.tenantId()).getTitle();
+            mailer.send(submission.getRawCandidateEmail(), "An update on your application for " + role,
+                    "Hello,\n\n"
+                            + "Thank you for applying for " + role + " and for the time you put into your application.\n\n"
+                            + "After careful review we will not be taking your application further for this role. "
+                            + "Applications are reviewed on skills and experience alone, without names or contact details.\n\n"
+                            + "We wish you well in your search.\n\n"
+                            + "HireBlind");
+        }
     }
 
     public void promoteToPrimary(UUID submissionId, AuthenticatedUser user) {
@@ -217,18 +240,10 @@ public class ShortlistService {
         if (submission.getProcessingStatus() != ProcessingStatus.REVEALED || submission.getRawCandidateEmail() == null) {
             return;
         }
-        try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setTo(submission.getRawCandidateEmail());
-            message.setSubject("You have been shortlisted - " + campaign.getTitle());
-            message.setText("Hello,\n\n"
-                    + "Congratulations! You have been shortlisted for the position: " + campaign.getTitle() + ".\n"
-                    + "The hiring team will be in touch with you shortly regarding the next steps.\n\n"
-                    + "Best regards,\nThe HireBlind Team");
-            mailSender.send(message);
-            log.info("Shortlist notification sent for submission {}", submission.getId());
-        } catch (Exception e) {
-            log.error("Failed to send shortlist notification for submission {}: {}", submission.getId(), e.getMessage());
-        }
+        mailer.send(submission.getRawCandidateEmail(), "You have been shortlisted for " + campaign.getTitle(),
+                "Hello,\n\n"
+                        + "Good news: you have been shortlisted for " + campaign.getTitle() + ".\n"
+                        + "The hiring team will be in touch with you shortly about the next steps.\n\n"
+                        + "HireBlind");
     }
 }

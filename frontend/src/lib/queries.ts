@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { api } from './api';
-import type { Campaign, CandidateProfile, CandidateScore, Submission, SubmissionStats } from './types';
+import type { Campaign, CandidateProfile, CandidateScore, Submission, SubmissionStats, TeamMember, Tenant } from './types';
 
 /** Shared data hooks. One query key per resource, so pages reuse each other's cache. */
 
@@ -55,5 +55,22 @@ export function useProfiles(submissions: Pick<Submission, 'id' | 'currentProfile
       queryFn: () => api.get<CandidateProfile>(`/submissions/${submission.id}/profile`).then((res) => res.data),
       enabled: !!submission.currentProfileId,
     })),
+  });
+}
+
+/** The people in the workspace. Shared by the team page, the setup checklist and anything that names a colleague. */
+export function useTeam(enabled = true) {
+  return useQuery<TeamMember[]>({
+    queryKey: ['team'],
+    queryFn: () => api.get('/iam/team').then((res) => res.data),
+    enabled,
+  });
+}
+
+/** The signed-in user's own company. */
+export function useTenant() {
+  return useQuery<Tenant>({
+    queryKey: ['tenant'],
+    queryFn: () => api.get('/tenants/me').then((res) => res.data),
   });
 }

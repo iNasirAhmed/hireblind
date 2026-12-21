@@ -1,6 +1,8 @@
 package com.hireblind.iam.controller;
 
 import com.hireblind.iam.dto.AcceptInvitationRequest;
+import com.hireblind.iam.dto.ForgotPasswordRequest;
+import com.hireblind.iam.dto.ResetPasswordRequest;
 import com.hireblind.iam.dto.GoogleAuthRequest;
 import com.hireblind.iam.dto.GoogleAuthResult;
 import com.hireblind.iam.dto.GoogleRegistrationPrompt;
@@ -13,6 +15,7 @@ import com.hireblind.iam.dto.UserResponse;
 import com.hireblind.iam.security.AuthenticatedUser;
 import com.hireblind.iam.service.AuthService;
 import com.hireblind.iam.service.GoogleAuthService;
+import com.hireblind.iam.service.PasswordResetService;
 import com.hireblind.iam.service.TeamService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -36,11 +39,27 @@ public class AuthController {
     private final AuthService authService;
     private final GoogleAuthService googleAuthService;
     private final TeamService teamService;
+    private final PasswordResetService passwordResetService;
 
-    public AuthController(AuthService authService, GoogleAuthService googleAuthService, TeamService teamService) {
+    public AuthController(AuthService authService, GoogleAuthService googleAuthService, TeamService teamService,
+                          PasswordResetService passwordResetService) {
         this.authService = authService;
         this.googleAuthService = googleAuthService;
         this.teamService = teamService;
+        this.passwordResetService = passwordResetService;
+    }
+
+    /** Always answers the same way, whether or not the address has an account. */
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        passwordResetService.requestReset(request.email());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        passwordResetService.resetPassword(request.token(), request.password());
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/login")

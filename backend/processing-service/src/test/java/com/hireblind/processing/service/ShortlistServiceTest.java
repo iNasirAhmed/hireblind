@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mail.javamail.JavaMailSender;
 
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -32,7 +31,7 @@ class ShortlistServiceTest {
     @Mock private SubmissionRepository submissionRepository;
     @Mock private CampaignClient campaignClient;
     @Mock private AuditClient auditClient;
-    @Mock private JavaMailSender mailSender;
+    @Mock private Mailer mailer;
 
     private ShortlistService shortlistService;
     private final AuthenticatedUser recruiter =
@@ -40,7 +39,7 @@ class ShortlistServiceTest {
 
     @BeforeEach
     void setUp() {
-        shortlistService = new ShortlistService(submissionRepository, campaignClient, auditClient, mailSender);
+        shortlistService = new ShortlistService(submissionRepository, campaignClient, auditClient, mailer);
     }
 
     @Test

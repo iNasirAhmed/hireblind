@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Wordmark } from '@/components/ui/brand';
 import { usePageTitle } from '@/lib/usePageTitle';
-import { FirstSeat, JoiningTheTeam, RankedBehindBar } from '@/components/illustrations/Redaction';
+import { FirstSeat, JoiningTheTeam, OneBehindBar, RankedBehindBar } from '@/components/illustrations/Redaction';
 
 /**
  * What the side panel says. Each page has its own scene: the picture, the line and the points
@@ -25,6 +25,15 @@ const SCENES = {
       ['Create the workspace', 'It belongs to your company alone. You are its owner.'],
       ['Post a job and share one link', 'Applications are anonymised and scored as they arrive.'],
       ['Invite your team', 'Recruiters shortlist and interviewers view. Each role gets only the access it needs.'],
+    ],
+  },
+  recover: {
+    picture: OneBehindBar,
+    tagline: 'Back in, in a minute',
+    points: [
+      ['A link, not a question', 'We email a link to the address on your account. Nobody is asked for a pet name.'],
+      ['It works once', 'The link is good for 30 minutes and stops working as soon as it is used.'],
+      ['Nothing else changes', 'Your workspace, your team and your candidates are exactly as you left them.'],
     ],
   },
   invite: {

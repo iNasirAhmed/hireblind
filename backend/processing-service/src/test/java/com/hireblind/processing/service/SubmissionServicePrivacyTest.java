@@ -48,6 +48,7 @@ class SubmissionServicePrivacyTest {
     private SubmissionRepository submissionRepository;
     private CampaignClient campaignClient;
     private AuditClient auditClient;
+    private Mailer mailer;
     private SubmissionService submissionService;
 
     @BeforeEach
@@ -55,6 +56,7 @@ class SubmissionServicePrivacyTest {
         submissionRepository = mock(SubmissionRepository.class);
         campaignClient = mock(CampaignClient.class);
         auditClient = mock(AuditClient.class);
+        mailer = mock(Mailer.class);
         submissionService = new SubmissionService(
                 submissionRepository,
                 mock(AnonymizedProfileRepository.class),
@@ -64,7 +66,61 @@ class SubmissionServicePrivacyTest {
                 auditClient,
                 new ResumeStorage(storageDir.toString()),
                 new NarrativeNeutralizer(),
-                new ObjectMapper());
+                new ObjectMapper(),
+                new DocumentParsingService(new ResumeStorage(storageDir.toString())),
+                mailer);
+    }
+
+    @Test
+    void anUploadedResumeMustBeAReadablePdfOrWordFile() {
+        UUID campaignId = UUID.randomUUID();
+        CampaignResponse campaign = new CampaignResponse();
+        campaign.setId(campaignId);
+        campaign.setTenantId(TENANT);
+        campaign.setStatus("ACTIVE");
+        when(campaignClient.findById(campaignId)).thenReturn(Optional.of(campaign));
+
+        var image = new SubmissionService.ResumeUpload(new byte[] {1, 2, 3}, "photo.png", "image/png");
+        assertThrows(IllegalArgumentException.class, () -> submissionService.processApplication(application(campaignId), image));
+
+        var notReallyAPdf = new SubmissionService.ResumeUpload("just some bytes".getBytes(), "cv.pdf", "application/pdf");
+        assertThrows(IllegalArgumentException.class, () -> submissionService.processApplication(application(campaignId), notReallyAPdf));
+
+        verify(submissionRepository, org.mockito.Mockito.never()).save(any(Submission.class));
+    }
+
+    @Test
+    void anApplicationNeedsAResumeFileOrALink() {
+        UUID campaignId = UUID.randomUUID();
+        CampaignResponse campaign = new CampaignResponse();
+        campaign.setId(campaignId);
+        campaign.setTenantId(TENANT);
+        campaign.setStatus("ACTIVE");
+        when(campaignClient.findById(campaignId)).thenReturn(Optional.of(campaign));
+
+        ApplicationRequest noResume = new ApplicationRequest(campaignId, "alex@example.com", "Alex Candidate", null, null, java.util.List.of());
+        assertThrows(IllegalArgumentException.class, () -> submissionService.processApplication(noResume));
+    }
+
+    @Test
+    void theApplicantIsEmailedAConfirmation() {
+        UUID campaignId = UUID.randomUUID();
+        CampaignResponse campaign = new CampaignResponse();
+        campaign.setId(campaignId);
+        campaign.setTenantId(TENANT);
+        campaign.setTitle("Backend Engineer");
+        campaign.setStatus("ACTIVE");
+        when(campaignClient.findById(campaignId)).thenReturn(Optional.of(campaign));
+        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> {
+            Submission s = inv.getArgument(0);
+            s.setId(UUID.randomUUID());
+            return s;
+        });
+
+        submissionService.processApplication(application(campaignId));
+
+        verify(mailer).send(org.mockito.ArgumentMatchers.eq("alex@example.com"),
+                org.mockito.ArgumentMatchers.contains("Backend Engineer"), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test

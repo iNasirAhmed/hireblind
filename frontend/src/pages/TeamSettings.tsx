@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Copy, UserPlus } from 'lucide-react';
+import { Check, Copy, Link2, ShieldCheck, UserMinus, UserPlus, UserX } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { useAction } from '@/lib/useAction';
-import { formatDate, sentenceCase } from '@/lib/display';
+import { sentenceCase } from '@/lib/display';
 import { getErrorMessage } from '@/lib/errors';
 import type { TeamMember } from '@/lib/types';
 import type { Tone } from '@/components/ui/badge';
@@ -12,7 +12,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Form } from '@/components/ui/form';
 import { Field, Input, Select } from '@/components/ui/input';
-import { Avatar } from '@/components/ui/candidate';
+import { Avatar, RelativeDate } from '@/components/ui/candidate';
+import { ActionsMenu, ActionsMenuItem } from '@/components/ui/menu';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Card, ErrorState, LoadingRows, PageHeader } from '@/components/ui/page';
 import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
@@ -40,6 +41,10 @@ export default function TeamSettings() {
   const [role, setRole] = useState<InviteRole>('RECRUITER');
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [cancelling, setCancelling] = useState<TeamMember | null>(null);
+  const [removing, setRemoving] = useState<TeamMember | null>(null);
+  const [changing, setChanging] = useState<TeamMember | null>(null);
+  const [newRole, setNewRole] = useState<InviteRole>('RECRUITER');
 
   const team = useQuery<TeamMember[]>({
     queryKey: ['team'],
@@ -51,14 +56,47 @@ export default function TeamSettings() {
     failure: 'The invitation could not be created.',
     invalidate: [['team']],
     onDone: (result) => {
-      // There is no email delivery yet, so the admin shares this single-use link.
-      setInviteLink(`${window.location.origin}/accept-invite?token=${encodeURIComponent(result.invitationToken)}`);
-      setCopied(false);
+      showLink(result.invitationToken);
       setInviteOpen(false);
       setEmail('');
       setFullName('');
       setRole('RECRUITER');
     },
+  });
+
+  const showLink = (token: string) => {
+    // There is no email delivery yet, so the admin shares this single-use link.
+    setInviteLink(`${window.location.origin}/accept-invite?token=${encodeURIComponent(token)}`);
+    setCopied(false);
+  };
+  // Inviting the same address again issues a fresh link and makes the old one useless.
+  const reissue = useAction<TeamMember, { invitationToken: string }>({
+    run: (member) => api.post('/iam/invitations', { email: member.email, fullName: member.fullName || undefined, role: member.role }).then((res) => res.data),
+    failure: 'A new link could not be created.',
+    invalidate: [['team']],
+    onDone: (result) => showLink(result.invitationToken),
+  });
+  const cancel = useAction<TeamMember>({
+    run: (member) => api.delete(`/iam/invitations/${member.id}`),
+    success: 'Invitation cancelled. The link no longer works.',
+    failure: 'The invitation could not be cancelled.',
+    invalidate: [['team']],
+    onDone: () => setCancelling(null),
+  });
+
+  const changeRole = useAction<{ member: TeamMember; role: InviteRole }>({
+    run: ({ member, role: next }) => api.patch(`/iam/team/${member.id}`, { role: next }),
+    success: 'Role changed. It applies the next time they sign in or within 15 minutes.',
+    failure: 'The role could not be changed.',
+    invalidate: [['team']],
+    onDone: () => setChanging(null),
+  });
+  const remove = useAction<TeamMember>({
+    run: (member) => api.delete(`/iam/team/${member.id}`),
+    success: 'Member removed. They can no longer sign in.',
+    failure: 'The member could not be removed.',
+    invalidate: [['team']],
+    onDone: () => setRemoving(null),
   });
 
   const submit = (e: FormEvent) => {
@@ -84,7 +122,7 @@ export default function TeamSettings() {
         ) : (
           <Table>
             <THead>
-              <tr><Th>Member</Th><Th>Role</Th><Th>Status</Th><Th>Joined</Th></tr>
+              <tr><Th>Member</Th><Th>Role</Th><Th>Status</Th><Th>Added</Th><Th className="w-10"><span className="sr-only">Actions</span></Th></tr>
             </THead>
             <TBody>
               {(team.data ?? []).map((member) => {
@@ -105,7 +143,21 @@ export default function TeamSettings() {
                     </Td>
                     <Td>{sentenceCase(member.role)}</Td>
                     <Td><Badge tone={status.tone}>{status.label}</Badge></Td>
-                    <Td className="whitespace-nowrap text-muted-foreground">{formatDate(member.createdAt)}</Td>
+                    <Td className="whitespace-nowrap text-muted-foreground"><RelativeDate value={member.createdAt} /></Td>
+                    <Td>
+                      {member.status === 'INVITED' ? (
+                        <ActionsMenu label={`Actions for ${member.fullName || member.email}`}>
+                          <ActionsMenuItem onSelect={() => reissue.mutate(member)}><Link2 aria-hidden /> Get a new invitation link</ActionsMenuItem>
+                          <ActionsMenuItem danger onSelect={() => setCancelling(member)}><UserX aria-hidden /> Cancel invitation</ActionsMenuItem>
+                        </ActionsMenu>
+                      ) : member.role !== 'OWNER' && member.id !== user?.id ? (
+                        // The owner and your own account are never managed from here; the server enforces the rest.
+                        <ActionsMenu label={`Actions for ${member.fullName || member.email}`}>
+                          <ActionsMenuItem onSelect={() => { setNewRole(member.role as InviteRole); setChanging(member); }}><ShieldCheck aria-hidden /> Change role</ActionsMenuItem>
+                          <ActionsMenuItem danger onSelect={() => setRemoving(member)}><UserMinus aria-hidden /> Remove from workspace</ActionsMenuItem>
+                        </ActionsMenu>
+                      ) : null}
+                    </Td>
                   </Tr>
                 );
               })}
@@ -137,6 +189,54 @@ export default function TeamSettings() {
               <Button type="submit" variant="primary" loading={invite.isPending} disabled={!email.trim()}>Create invitation</Button>
             </DialogFooter>
           </Form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!changing} onOpenChange={(open) => !open && setChanging(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change role</DialogTitle>
+            <DialogDescription>What {changing?.fullName || changing?.email} is allowed to do in this workspace.</DialogDescription>
+          </DialogHeader>
+          <Field label="Role" htmlFor="change-role" hint={ROLE_HELP[newRole]}>
+            <Select id="change-role" value={newRole} onChange={(e) => setNewRole(e.target.value as InviteRole)}>
+              {roles.map((option) => <option key={option} value={option}>{sentenceCase(option)}</option>)}
+            </Select>
+          </Field>
+          <DialogFooter>
+            <Button onClick={() => setChanging(null)}>Cancel</Button>
+            <Button variant="primary" loading={changeRole.isPending} disabled={newRole === changing?.role} onClick={() => changing && changeRole.mutate({ member: changing, role: newRole })}>Change role</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!removing} onOpenChange={(open) => !open && setRemoving(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove {removing?.fullName || removing?.email}?</DialogTitle>
+            <DialogDescription>
+              They will no longer be able to sign in. Their notes, interview feedback and audit entries stay, with their name on them. You can invite them again later.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => setRemoving(null)}>Keep member</Button>
+            <Button variant="danger" loading={remove.isPending} onClick={() => removing && remove.mutate(removing)}>Remove member</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!cancelling} onOpenChange={(open) => !open && setCancelling(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancel this invitation?</DialogTitle>
+            <DialogDescription>
+              {cancelling?.fullName || cancelling?.email} will be removed from the team list and the link you sent them will stop working. You can invite them again later.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => setCancelling(null)}>Keep invitation</Button>
+            <Button variant="danger" loading={cancel.isPending} onClick={() => cancelling && cancel.mutate(cancelling)}>Cancel invitation</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

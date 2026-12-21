@@ -12,6 +12,7 @@ import com.hireblind.iam.security.AuthenticatedUser;
 import io.jsonwebtoken.Claims;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -34,16 +35,22 @@ public class TeamService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final Mailer mailer;
+    private final String publicUrl;
 
-    public TeamService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
+    public TeamService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService,
+                       Mailer mailer, @Value("${app.public-url}") String publicUrl) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.mailer = mailer;
+        this.publicUrl = publicUrl.replaceAll("/+$", "");
     }
 
     /**
      * Invites a member into the inviter's tenant and returns a single-use invitation token.
-     * Re-inviting a pending member of the same tenant re-issues the token.
+     * Re-inviting a pending member of the same tenant re-issues the token, and inviting a
+     * removed member brings them back. The invitation is also emailed when email is configured.
      */
     public InvitationResponse inviteMember(AuthenticatedUser inviterPrincipal, InvitationRequest request) {
         User inviter = userRepository.findById(inviterPrincipal.userId())
@@ -73,6 +80,17 @@ public class TeamService {
         log.info("User {} invited user {} as {} into tenant {}",
                 inviter.getId(), invitee.getId(), invitee.getRole(), inviter.getTenant().getId());
 
+        String company = inviter.getTenant().getCompanyName();
+        String link = publicUrl + "/accept-invite?token=" + java.net.URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8);
+        mailer.send(invitee.getEmail(), "You are invited to join " + company + " on HireBlind",
+                "Hello,\n\n"
+                        + inviter.getFullName() + " has invited you to join " + company + " on HireBlind as "
+                        + roleName(invitee.getRole()) + ".\n\n"
+                        + "To accept and choose your password, open this link:\n\n"
+                        + link + "\n\n"
+                        + "The link works once and expires in " + jwtService.getInvitationTokenTtl().toDays() + " days.\n\n"
+                        + "HireBlind");
+
         return new InvitationResponse(
                 invitee.getId(),
                 invitee.getEmail(),
@@ -98,14 +116,79 @@ public class TeamService {
         log.info("User {} accepted their invitation", user.getId());
     }
 
+    /**
+     * Withdraws an invitation that has not been accepted yet. The pending account is deleted,
+     * so the invitation token stops working and the address can be invited again later.
+     *
+     * A member of another tenant is reported as not found, the same as one that does not exist.
+     * Someone who has already joined cannot be removed this way.
+     */
+    public void cancelInvitation(AuthenticatedUser admin, UUID memberId) {
+        User invitee = userRepository.findById(memberId)
+                .filter(user -> user.getTenant() != null && user.getTenant().getId().equals(admin.tenantId()))
+                .orElseThrow(() -> new NoSuchElementException("Invitation not found"));
+        if (invitee.getStatus() != UserStatus.INVITED) {
+            throw new ConflictException("This person has already joined, so there is no invitation to cancel");
+        }
+        userRepository.delete(invitee);
+        log.info("User {} cancelled the invitation of user {} in tenant {}", admin.userId(), memberId, admin.tenantId());
+    }
+
+    /**
+     * Changes what a member is allowed to do. Nobody can change their own role, touch the owner,
+     * manage someone above them, or grant a role above their own.
+     */
+    public TeamMemberDto changeRole(AuthenticatedUser admin, UUID memberId, Role newRole) {
+        User member = manageable(admin, memberId, "change your own role");
+        assertMayGrant(Role.valueOf(admin.role()), newRole);
+        member.setRole(newRole);
+        log.info("User {} changed the role of user {} to {} in tenant {}", admin.userId(), memberId, newRole, admin.tenantId());
+        return TeamMemberDto.from(member);
+    }
+
+    /**
+     * Removes a member from the workspace. The account is disabled rather than deleted, so what
+     * they did (notes, feedback, audit entries) keeps its author. They can be invited again.
+     */
+    public void removeMember(AuthenticatedUser admin, UUID memberId) {
+        User member = manageable(admin, memberId, "remove yourself");
+        member.setStatus(UserStatus.DISABLED);
+        log.info("User {} removed user {} from tenant {}", admin.userId(), memberId, admin.tenantId());
+    }
+
+    /** People who have left are not listed. */
     @Transactional(readOnly = true)
     public List<TeamMemberDto> getTeamMembers(UUID tenantId) {
         if (tenantId == null) {
             return List.of();
         }
         return userRepository.findByTenantIdOrderByCreatedAtAsc(tenantId).stream()
+                .filter(user -> user.getStatus() != UserStatus.DISABLED)
                 .map(TeamMemberDto::from)
                 .toList();
+    }
+
+    /** The member, if the caller may manage them; someone in another tenant is "not found". */
+    private User manageable(AuthenticatedUser admin, UUID memberId, String selfAction) {
+        User member = userRepository.findById(memberId)
+                .filter(user -> user.getTenant() != null && user.getTenant().getId().equals(admin.tenantId()))
+                .filter(user -> user.getStatus() != UserStatus.DISABLED)
+                .orElseThrow(() -> new NoSuchElementException("Member not found"));
+        if (member.getId().equals(admin.userId())) {
+            throw new AccessDeniedException("You cannot " + selfAction);
+        }
+        if (member.getRole() == Role.OWNER) {
+            throw new AccessDeniedException("The owner of the workspace cannot be changed or removed");
+        }
+        if (member.getRole().ordinal() < Role.valueOf(admin.role()).ordinal()) {
+            throw new AccessDeniedException("You cannot manage a member with a higher role than your own");
+        }
+        return member;
+    }
+
+    private static String roleName(Role role) {
+        String name = role.name().toLowerCase(java.util.Locale.ROOT);
+        return ("aeiou".indexOf(name.charAt(0)) >= 0 ? "an " : "a ") + name;
     }
 
     /** Nobody can create another OWNER, and nobody can grant a role above their own. */
@@ -116,7 +199,8 @@ public class TeamService {
     }
 
     private static User reinvitable(User existing, User inviter) {
-        boolean pendingInSameTenant = existing.getStatus() == UserStatus.INVITED
+        // Someone still pending, or someone who was removed, can be invited (again) by their own company.
+        boolean pendingInSameTenant = (existing.getStatus() == UserStatus.INVITED || existing.getStatus() == UserStatus.DISABLED)
                 && existing.getTenant() != null
                 && existing.getTenant().getId().equals(inviter.getTenant().getId());
         if (!pendingInSameTenant) {

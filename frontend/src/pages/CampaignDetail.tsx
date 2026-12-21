@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Briefcase, Building2, Columns3, ExternalLink, Link2, ListChecks, MapPin, Pencil, ShieldAlert, Users, X } from 'lucide-react';
+import { Briefcase, Building2, Columns3, ExternalLink, Link2, ListChecks, MapPin, Pencil, RefreshCw, ShieldAlert, Users, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { canDecide, hasAdminPrivileges } from '@/lib/roles';
@@ -12,7 +13,7 @@ import type { Campaign, Submission } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input, Field } from '@/components/ui/input';
-import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
+import { Avatar, Score, StageBadge, Reference, RelativeDate } from '@/components/ui/candidate';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, LoadingRows, PageHeader, Skeleton, SubHeading } from '@/components/ui/page';
 import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
@@ -20,10 +21,12 @@ import { Tabs } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { RejectDialog } from '@/components/hiring/RejectDialog';
 import { JobInsights } from '@/components/hiring/JobInsights';
+import { InterviewBoard } from '@/components/hiring/InterviewBoard';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Prose } from '@/components/ui/prose';
 import { cn } from '@/lib/utils';
 
-type Tab = 'candidates' | 'pipeline' | 'insights' | 'details';
+type Tab = 'candidates' | 'pipeline' | 'interviews' | 'insights' | 'details';
 
 /** How many candidates can be put side by side. */
 const COMPARE_LIMIT = 3;
@@ -48,6 +51,8 @@ export default function CampaignDetail() {
   // Candidates ticked for comparison, and the card being dragged on the pipeline board.
   const [selected, setSelected] = useState<string[]>([]);
   const [dragging, setDragging] = useState<Submission | null>(null);
+  const [rescoreOpen, setRescoreOpen] = useState(false);
+  const queryClient = useQueryClient();
 
   const campaign = useCampaign(id);
   const submissions = useSubmissions(id);
@@ -69,11 +74,21 @@ export default function CampaignDetail() {
     success: 'Candidate moved to the shortlist.',
     invalidate: refresh,
   });
-  const reject = useAction<{ submissionId: string; reason: string }>({
-    run: ({ submissionId, reason }) => api.post(`/submissions/${submissionId}/shortlist/reject`, { reason }),
+  const reject = useAction<{ submissionId: string; reason: string; notify: boolean }>({
+    run: ({ submissionId, reason, notify }) => api.post(`/submissions/${submissionId}/shortlist/reject`, { reason, notifyCandidate: notify }),
     success: 'Candidate rejected.',
     invalidate: refresh,
     onDone: () => setRejecting(null),
+  });
+  const rescore = useAction<void, { queued: number }>({
+    run: () => api.post(`/submissions/campaigns/${id}/rescore`).then((res) => res.data),
+    success: (result) => `${result.queued} ${result.queued === 1 ? 'candidate' : 'candidates'} queued. Scores update over the next minute or two.`,
+    failure: 'Re-scoring could not be started.',
+    onDone: () => {
+      setRescoreOpen(false);
+      // Scoring happens in the background, so look again once it has had time to finish.
+      [15_000, 45_000, 90_000].forEach((delay) => setTimeout(() => queryClient.invalidateQueries({ queryKey: ['submissions'] }), delay));
+    },
   });
   const generate = useAction({
     run: () => api.post(`/submissions/campaigns/${id}/shortlist/generate`),
@@ -130,7 +145,7 @@ export default function CampaignDetail() {
   const dropAction = (candidate: Submission, target: StageKey): (() => void) | null => {
     if (!mayDecide) return null;
     const from = stageKey(candidate);
-    if (from === target || from === 'REJECTED') return null;
+    if (from === target || from === 'REJECTED' || from === 'HIRED') return null;
     if (target === 'PRIMARY' && from === 'SCREENED') return () => shortlist.mutate(candidate.id);
     if (target === 'PRIMARY' && from === 'BUFFER') return () => moveToPrimary.mutate(candidate.id);
     if (target === 'REJECTED') return () => setRejecting(candidate);
@@ -212,6 +227,7 @@ export default function CampaignDetail() {
         items={[
           { value: 'candidates', label: 'Candidates', count: candidates.length },
           { value: 'pipeline', label: 'Pipeline' },
+          { value: 'interviews', label: 'Interviews' },
           { value: 'insights', label: 'Insights' },
           { value: 'details', label: 'Details' },
         ]}
@@ -222,9 +238,16 @@ export default function CampaignDetail() {
           <CardHeader
             title="Ranked by match score"
             description="Names and contact details stay hidden until an admin reveals a candidate. Tick two or three to compare them side by side."
-            actions={mayDecide && job.status === 'CLOSED' && candidates.length > 0 && (
-              <Button loading={generate.isPending} onClick={() => generate.mutate()}>Generate shortlist</Button>
-            )}
+            actions={
+              <>
+                {isAdmin && candidates.some((candidate) => candidate.matchScore != null) && (
+                  <Button onClick={() => setRescoreOpen(true)} title="Score everyone again against the job as it is now"><RefreshCw /> Re-score</Button>
+                )}
+                {mayDecide && job.status === 'CLOSED' && candidates.length > 0 && (
+                  <Button loading={generate.isPending} onClick={() => generate.mutate()}>Generate shortlist</Button>
+                )}
+              </>
+            }
           />
           {submissions.isLoading ? (
             <LoadingRows />
@@ -265,8 +288,8 @@ export default function CampaignDetail() {
                       <div className="flex items-center gap-2.5">
                         <Avatar hidden />
                         <div className="min-w-0">
-                          <Link to={candidateRoute(candidate.id)} className="whitespace-nowrap font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
-                            {candidateAlias(candidate)}
+                          <Link to={candidateRoute(candidate.id)} className="whitespace-nowrap hover:underline" onClick={(e) => e.stopPropagation()}>
+                            <Reference submission={candidate} />
                           </Link>
                           {candidate.flaggedSuspicious && (
                             <p className="flex items-center gap-1 text-xs text-warning"><ShieldAlert className="size-3" aria-hidden /> Flagged for review</p>
@@ -276,7 +299,7 @@ export default function CampaignDetail() {
                     </Td>
                     <Td><Score value={candidate.matchScore} /></Td>
                     <Td><StageBadge submission={candidate} /></Td>
-                    <Td className="whitespace-nowrap text-muted-foreground">{formatDate(candidate.receivedAt)}</Td>
+                    <Td className="whitespace-nowrap text-muted-foreground"><RelativeDate value={candidate.receivedAt} /></Td>
                     <Td onClick={(e) => e.stopPropagation()}>
                       <div className="flex justify-end gap-1.5">{rowActions(candidate)}</div>
                     </Td>
@@ -310,6 +333,8 @@ export default function CampaignDetail() {
 
       {tab === 'insights' && <JobInsights job={job} candidates={candidates} backupSlots={backupSlots} />}
 
+      {tab === 'interviews' && <InterviewBoard job={job} candidates={candidates} mayDecide={mayDecide} />}
+
       {tab === 'pipeline' && (
         submissions.isError ? (
           <Card><ErrorState message={getErrorMessage(submissions.error)} onRetry={() => submissions.refetch()} /></Card>
@@ -318,8 +343,8 @@ export default function CampaignDetail() {
           {mayDecide && candidates.length > 0 && (
             <p className="text-sm text-muted-foreground">Drag a candidate onto Shortlisted or Rejected to move them. The same actions are in the Candidates tab.</p>
           )}
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {(['SCREENED', 'PRIMARY', 'BUFFER', 'REJECTED'] as StageKey[]).map((key) => {
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+            {(['SCREENED', 'PRIMARY', 'BUFFER', 'REJECTED', 'HIRED'] as StageKey[]).map((key) => {
               const inStage = byStage(key);
               const capacity = key === 'PRIMARY' ? job.totalVacancies : key === 'BUFFER' ? backupSlots : null;
               const drop = dragging ? dropAction(dragging, key) : null;
@@ -362,7 +387,7 @@ export default function CampaignDetail() {
                       </li>
                     )}
                     {inStage.map((candidate) => {
-                      const movable = mayDecide && key !== 'REJECTED';
+                      const movable = mayDecide && key !== 'REJECTED' && key !== 'HIRED';
                       return (
                       <li key={candidate.id}>
                         <Link
@@ -381,10 +406,13 @@ export default function CampaignDetail() {
                           )}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-sm font-medium">{candidateAlias(candidate)}</span>
+                            <span className="truncate text-sm"><Reference submission={candidate} compact /></span>
                             {candidate.flaggedSuspicious && <ShieldAlert className="size-3.5 shrink-0 text-warning" aria-label="Flagged for review" />}
                           </div>
                           <Score value={candidate.matchScore} className="mt-1.5" />
+                          {key === 'PRIMARY' && candidate.currentStageName && (
+                            <span className="mt-1.5 block truncate text-xs text-muted-foreground">Interviewing: {candidate.currentStageName}</span>
+                          )}
                         </Link>
                       </li>
                       );
@@ -400,12 +428,27 @@ export default function CampaignDetail() {
 
       {tab === 'details' && <JobDetails job={job} backupSlots={backupSlots} isAdmin={isAdmin} />}
 
+      <Dialog open={rescoreOpen} onOpenChange={setRescoreOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Score these candidates again?</DialogTitle>
+            <DialogDescription>
+              Every scored candidate is matched again against the job as it is now. Use this after changing the description or the required skills. Stages, notes and interview feedback are not affected.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => setRescoreOpen(false)}>Cancel</Button>
+            <Button variant="primary" loading={rescore.isPending} onClick={() => rescore.mutate()}>Re-score candidates</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <RejectDialog
         open={!!rejecting}
         candidate={rejecting ? candidateAlias(rejecting) : ''}
         pending={reject.isPending}
         onCancel={() => setRejecting(null)}
-        onConfirm={(reason) => rejecting && reject.mutate({ submissionId: rejecting.id, reason })}
+        onConfirm={(reason, notify) => rejecting && reject.mutate({ submissionId: rejecting.id, reason, notify })}
       />
 
       <Dialog open={confirmClose} onOpenChange={setConfirmClose}>
@@ -454,7 +497,7 @@ function JobDetails({ job, backupSlots, isAdmin }: { job: Campaign; backupSlots:
           />
           <div>
             <SubHeading>Description</SubHeading>
-            <p className="mt-1.5 max-w-3xl whitespace-pre-wrap text-sm leading-6">{job.description || 'No description provided.'}</p>
+            {job.description ? <Prose text={job.description} className="mt-2 text-sm" /> : <p className="mt-1.5 text-sm text-muted-foreground">No description provided.</p>}
           </div>
           <div>
             <SubHeading>Required skills</SubHeading>

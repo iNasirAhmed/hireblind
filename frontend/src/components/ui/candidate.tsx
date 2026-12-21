@@ -1,6 +1,6 @@
 import { Badge } from './badge';
 import { cn } from '@/lib/utils';
-import { STAGES, initialsFrom, scoreTone, stageKey } from '@/lib/display';
+import { STAGES, candidateAlias, formatDateTime, formatRelativeDay, initialsFrom, scoreTone, stageKey } from '@/lib/display';
 import type { Submission } from '@/lib/types';
 
 /** Initials for people; a neutral "hidden" mark for candidates whose identity is masked. */
@@ -36,4 +36,37 @@ export function Score({ value, className }: { value?: number | null; className?:
 export function StageBadge({ submission }: { submission: Pick<Submission, 'pipelineStage' | 'shortlistTier'> }) {
   const stage = STAGES[stageKey(submission)];
   return <Badge tone={stage.tone}>{stage.label}</Badge>;
+}
+
+/**
+ * A hidden candidate's reference. Every one begins with the same word, so the word is quiet
+ * and the code, the part that tells candidates apart, carries the weight.
+ */
+export function Reference({
+  submission,
+  className,
+  compact = false,
+}: {
+  submission: Pick<Submission, 'id' | 'candidateLabel'>;
+  className?: string;
+  /** Show the code alone, for narrow places where every item is plainly a candidate. */
+  compact?: boolean;
+}) {
+  const alias = candidateAlias(submission);
+  const split = alias.lastIndexOf(' ');
+  if (split < 0) return <span className={cn('font-medium', className)}>{alias}</span>;
+  if (compact) {
+    return <span className={cn('tabular whitespace-nowrap font-medium tracking-wide text-foreground', className)} title={alias}>{alias.slice(split + 1)}</span>;
+  }
+  return (
+    <span className={cn('whitespace-nowrap', className)}>
+      <span className="font-normal text-muted-foreground">{alias.slice(0, split)} </span>
+      <span className="tabular font-medium tracking-wide text-foreground">{alias.slice(split + 1)}</span>
+    </span>
+  );
+}
+
+/** A date worded for scanning ("Yesterday"), with the exact date and time on hover. */
+export function RelativeDate({ value, className }: { value?: string | null; className?: string }) {
+  return <time dateTime={value ?? undefined} title={formatDateTime(value)} className={className}>{formatRelativeDay(value)}</time>;
 }

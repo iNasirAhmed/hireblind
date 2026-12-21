@@ -37,6 +37,17 @@ public class ResumeStorage {
         return target;
     }
 
+    /** Removes a stored file, if it is one of ours. Returns whether a file was deleted. */
+    public boolean delete(String storedPath) {
+        return resolveStoredFile(storedPath).map(path -> {
+            try {
+                return Files.deleteIfExists(path);
+            } catch (IOException e) {
+                return false;
+            }
+        }).orElse(false);
+    }
+
     /**
      * @return the stored file if {@code storedPath} points to an existing regular file inside
      *         the storage directory; empty otherwise

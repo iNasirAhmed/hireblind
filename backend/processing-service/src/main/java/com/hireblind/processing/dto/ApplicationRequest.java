@@ -29,7 +29,7 @@ public record ApplicationRequest(
         @Size(max = 50)
         String candidatePhone,
 
-        @NotBlank(message = "Resume URL is required")
+        /** Optional when a resume file is uploaded with the application. */
         @Size(max = 2048)
         @Pattern(regexp = "^https?://\\S+$", message = "Resume URL must be an http(s) link")
         String resumeUrl,

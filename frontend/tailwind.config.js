@@ -12,13 +12,13 @@ export default {
       mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
     },
     extend: {
-      // A compact scale suited to data-dense screens.
+      // Sized for people who read these screens all day: body text at 15px, nothing below 13px.
       fontSize: {
-        xs: ['12px', { lineHeight: '16px' }],
-        sm: ['13px', { lineHeight: '20px' }],
-        base: ['14px', { lineHeight: '22px' }],
-        md: ['15px', { lineHeight: '24px' }],
-        lg: ['17px', { lineHeight: '26px' }],
+        xs: ['13px', { lineHeight: '18px' }],
+        sm: ['14px', { lineHeight: '21px' }],
+        base: ['15px', { lineHeight: '24px' }],
+        md: ['16px', { lineHeight: '26px' }],
+        lg: ['18px', { lineHeight: '28px' }],
         xl: ['20px', { lineHeight: '28px' }],
         '2xl': ['24px', { lineHeight: '32px' }],
         '3xl': ['30px', { lineHeight: '38px' }],
