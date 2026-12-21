@@ -92,11 +92,11 @@ class SignInControllerTest {
 
     @Test
     void aReplyThisBrowserDidNotStartIsRefusedBeforeTheCodeIsUsed() {
-        assertThat(location(controller.callback("google", "code", "their-state", null, "our-state")))
+        assertThat(location(controller.callback("google", "code", "their-state", null, null, "our-state")))
                 .isEqualTo("https://app.example/auth/callback?error=expired");
-        assertThat(location(controller.callback("google", "code", "their-state", null, null)))
+        assertThat(location(controller.callback("google", "code", "their-state", null, null, null)))
                 .endsWith("error=expired");
-        assertThat(location(controller.callback("google", "code", null, null, "our-state")))
+        assertThat(location(controller.callback("google", "code", null, null, null, "our-state")))
                 .endsWith("error=expired");
 
         verify(providers, never()).exchange(any(), any());
@@ -104,18 +104,29 @@ class SignInControllerTest {
 
     @Test
     void cancellingAtTheProviderComesBackAsCancelled() {
-        assertThat(location(controller.callback("google", null, "s", "access_denied", "s"))).endsWith("error=cancelled");
-        assertThat(location(controller.callback("linkedin", null, "s", "user_cancelled_login", "s"))).endsWith("error=cancelled");
-        assertThat(location(controller.callback("google", null, "s", "server_error", "s"))).endsWith("error=failed");
-        assertThat(location(controller.callback("google", null, "s", null, "s"))).endsWith("error=failed");
+        assertThat(location(controller.callback("google", null, "s", "access_denied", null, "s"))).endsWith("error=cancelled");
+        assertThat(location(controller.callback("linkedin", null, "s", "user_cancelled_login", null, "s"))).endsWith("error=cancelled");
+        assertThat(location(controller.callback("google", null, "s", "server_error", null, "s"))).endsWith("error=failed");
+        assertThat(location(controller.callback("google", null, "s", null, null, "s"))).endsWith("error=failed");
         verify(providers, never()).exchange(any(), any());
+    }
+
+    @Test
+    void whatAnAddressSaysIsMadeSafeBeforeItIsLogged() {
+        assertThat(SignInController.printable("unauthorized_scope_error")).isEqualTo("unauthorized_scope_error");
+        assertThat(SignInController.printable("Scope &quot;openid&quot; is not authorized"))
+                .isEqualTo("Scope &quot;openid&quot; is not authorized");
+        // A line break would let a visitor write a log line of their own.
+        assertThat(SignInController.printable("x\n2026-01-01 INFO forged")).doesNotContain("\n");
+        assertThat(SignInController.printable("a".repeat(500))).hasSizeLessThan(210);
+        assertThat(SignInController.printable(null)).isEqualTo("no reason given");
     }
 
     @Test
     void aGoodReplyHandsTheIdentityToTheWebAppInACookieNotInTheAddress() {
         when(providers.exchange("google", "code")).thenReturn(MAYA);
 
-        ResponseEntity<Void> response = controller.callback("google", "code", "s", null, "s");
+        ResponseEntity<Void> response = controller.callback("google", "code", "s", null, null, "s");
 
         assertThat(location(response)).isEqualTo("https://app.example/auth/callback");
         assertThat(cookies(response)).hasSize(2);
@@ -133,9 +144,9 @@ class SignInControllerTest {
         when(providers.exchange("google", "refused")).thenThrow(new InvalidCredentialsException("x"));
         when(providers.exchange("google", "down")).thenThrow(new IdentityProviderException("x"));
 
-        assertThat(location(controller.callback("google", "unverified", "s", null, "s"))).endsWith("error=unverified");
-        assertThat(location(controller.callback("google", "refused", "s", null, "s"))).endsWith("error=failed");
-        ResponseEntity<Void> down = controller.callback("google", "down", "s", null, "s");
+        assertThat(location(controller.callback("google", "unverified", "s", null, null, "s"))).endsWith("error=unverified");
+        assertThat(location(controller.callback("google", "refused", "s", null, null, "s"))).endsWith("error=failed");
+        ResponseEntity<Void> down = controller.callback("google", "down", "s", null, null, "s");
         assertThat(location(down)).endsWith("error=unavailable");
         assertThat(cookies(down)).noneMatch(cookie -> cookie.startsWith("hb_oauth_identity"));
     }
