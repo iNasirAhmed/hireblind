@@ -98,6 +98,24 @@ public class TeamService {
         log.info("User {} accepted their invitation", user.getId());
     }
 
+    /**
+     * Withdraws an invitation that has not been accepted yet. The pending account is deleted,
+     * so the invitation token stops working and the address can be invited again later.
+     *
+     * A member of another tenant is reported as not found, the same as one that does not exist.
+     * Someone who has already joined cannot be removed this way.
+     */
+    public void cancelInvitation(AuthenticatedUser admin, UUID memberId) {
+        User invitee = userRepository.findById(memberId)
+                .filter(user -> user.getTenant() != null && user.getTenant().getId().equals(admin.tenantId()))
+                .orElseThrow(() -> new NoSuchElementException("Invitation not found"));
+        if (invitee.getStatus() != UserStatus.INVITED) {
+            throw new ConflictException("This person has already joined, so there is no invitation to cancel");
+        }
+        userRepository.delete(invitee);
+        log.info("User {} cancelled the invitation of user {} in tenant {}", admin.userId(), memberId, admin.tenantId());
+    }
+
     @Transactional(readOnly = true)
     public List<TeamMemberDto> getTeamMembers(UUID tenantId) {
         if (tenantId == null) {
