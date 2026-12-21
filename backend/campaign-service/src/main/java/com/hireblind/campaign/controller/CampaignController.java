@@ -4,6 +4,7 @@ import com.hireblind.campaign.dto.CampaignCreateRequest;
 import com.hireblind.campaign.dto.CampaignResponse;
 import com.hireblind.campaign.dto.CampaignUpdateRequest;
 import com.hireblind.campaign.dto.PublicCampaignResponse;
+import com.hireblind.campaign.dto.PublicCampaignSummary;
 import com.hireblind.campaign.entity.CampaignStatus;
 import com.hireblind.campaign.security.AuthenticatedUser;
 import com.hireblind.campaign.service.CampaignService;
@@ -58,6 +59,18 @@ public class CampaignController {
     @GetMapping("/{id}")
     public CampaignResponse getById(@PathVariable UUID id, @AuthenticationPrincipal AuthenticatedUser user) {
         return campaignService.getById(id, user);
+    }
+
+    /** Public: every open role at one company. */
+    @GetMapping("/public/company/{tenantId}")
+    public List<PublicCampaignSummary> listPublicForCompany(@PathVariable UUID tenantId) {
+        return campaignService.listPublicForTenant(tenantId);
+    }
+
+    /** Public: the other open roles at the same company as this job. */
+    @GetMapping("/public/{slug}/more")
+    public List<PublicCampaignSummary> listPublicSiblings(@PathVariable String slug) {
+        return campaignService.listPublicSiblings(slug);
     }
 
     @GetMapping("/public/{slug}")
