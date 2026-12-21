@@ -13,6 +13,7 @@ import LandingPage from '@/pages/LandingPage';
 import Login from '@/pages/Login';
 const Register = lazy(() => import('@/pages/Register'));
 const AcceptInvite = lazy(() => import('@/pages/AcceptInvite'));
+const AuthCallback = lazy(() => import('@/pages/AuthCallback'));
 const ForgotPassword = lazy(() => import('@/pages/ForgotPassword'));
 const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
 const Careers = lazy(() => import('@/pages/Careers'));
@@ -71,6 +72,7 @@ export default function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/auth/callback" element={<AuthCallback />} />
               <Route path="/accept-invite" element={<AcceptInvite />} />
               <Route path="/forgot-password" element={<ForgotPassword />} />
               <Route path="/reset-password" element={<ResetPassword />} />

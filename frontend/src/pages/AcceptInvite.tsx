@@ -5,7 +5,7 @@ import { getErrorMessage } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
 import { Form } from '@/components/ui/form';
 import { Field, Input } from '@/components/ui/input';
-import { AuthLayout, FormError } from '@/components/auth/AuthLayout';
+import { AuthLayout, FormError, authButton, authControl } from '@/components/auth/AuthLayout';
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -41,19 +41,19 @@ export default function AcceptInvite() {
   };
 
   return (
-    <AuthLayout scene="invite" title="Join your team" description="Choose a password to activate your account.">
+    <AuthLayout scene="invite" tabTitle="Join your team" title={<><em>Join</em> your team.</>} description="Choose a password to activate your account.">
       {!token ? (
         <FormError message="This link is missing its invitation token. Ask your admin to send the invitation again." />
       ) : (
-        <Form onSubmit={submit} className="space-y-4">
+        <Form onSubmit={submit} className="space-y-5">
           <FormError message={error} />
           <Field label="Password" htmlFor="password" required hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}>
-            <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
+            <Input id="password" type="password" autoComplete="new-password" className={authControl} value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
           </Field>
           <Field label="Confirm password" htmlFor="confirm" required>
-            <Input id="confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+            <Input id="confirm" type="password" autoComplete="new-password" className={authControl} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
           </Field>
-          <Button type="submit" variant="primary" className="w-full" loading={loading}>Activate account</Button>
+          <Button type="submit" variant="primary" className={authButton} loading={loading}>Activate account</Button>
         </Form>
       )}
     </AuthLayout>

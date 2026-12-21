@@ -38,6 +38,16 @@ class RateLimitFilterTest {
         assertThat(RateLimitFilter.isRateLimited(org.springframework.http.HttpMethod.POST, "/api/submissions/apply")).isTrue();
     }
 
+    @Test
+    void limitsEveryWayOfSigningInWithoutAPassword() {
+        // Asking for a code sends email, and checking one is a guess at six digits.
+        assertThat(RateLimitFilter.isRateLimited(org.springframework.http.HttpMethod.POST, "/api/auth/email-code")).isTrue();
+        assertThat(RateLimitFilter.isRateLimited(org.springframework.http.HttpMethod.POST, "/api/auth/email-code/verify")).isTrue();
+        assertThat(RateLimitFilter.isRateLimited(org.springframework.http.HttpMethod.POST, "/api/auth/oauth/complete")).isTrue();
+        // The redirects to and from a provider are ordinary page loads.
+        assertThat(RateLimitFilter.isRateLimited(org.springframework.http.HttpMethod.GET, "/api/auth/oauth/google/start")).isFalse();
+    }
+
     private HttpStatus statusOf(RateLimitFilter filter, String ip) {
         MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/login")
                 .remoteAddress(new InetSocketAddress(ip, 40000)));

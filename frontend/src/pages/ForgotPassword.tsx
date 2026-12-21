@@ -5,7 +5,7 @@ import { getErrorMessage } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
 import { Form } from '@/components/ui/form';
 import { Field, Input } from '@/components/ui/input';
-import { AuthLayout, FormError } from '@/components/auth/AuthLayout';
+import { AuthLayout, FormError, authButton, authControl } from '@/components/auth/AuthLayout';
 
 /** Asks for the account's email and sends a reset link to it. */
 export default function ForgotPassword() {
@@ -32,9 +32,9 @@ export default function ForgotPassword() {
 
   if (sent) {
     return (
-      <AuthLayout scene="recover" title="Check your email" footer={back}>
+      <AuthLayout scene="recover" tabTitle="Check your email" title={<><em>Check</em> your email.</>} footer={back}>
         {/* The same message whether or not the address has an account, so this page cannot be used to find accounts. */}
-        <p role="status" className="text-sm leading-6 text-muted-foreground">
+        <p role="status" className="text-base leading-7 text-muted-foreground">
           If <span className="font-medium text-foreground">{email.trim()}</span> belongs to a HireBlind account, a link to choose a new password is on its way. It works once and expires in 30 minutes.
         </p>
         <p className="mt-4 text-sm text-muted-foreground">
@@ -46,13 +46,13 @@ export default function ForgotPassword() {
   }
 
   return (
-    <AuthLayout scene="recover" title="Forgot your password?" description="Enter the email you sign in with and we will send you a link to choose a new one." footer={back}>
-      <Form onSubmit={submit} className="space-y-4">
+    <AuthLayout scene="recover" tabTitle="Forgot your password?" title={<><em>Forgot</em> your password?</>} description="Enter the email you sign in with and we will send you a link to choose a new one." footer={back}>
+      <Form onSubmit={submit} className="space-y-5">
         <FormError message={error} />
         <Field label="Email" htmlFor="email">
-          <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          <Input id="email" type="email" autoComplete="email" placeholder="you@company.com" className={authControl} value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
         </Field>
-        <Button type="submit" variant="primary" className="w-full" loading={loading}>Send reset link</Button>
+        <Button type="submit" variant="primary" className={authButton} loading={loading}>Send reset link</Button>
       </Form>
     </AuthLayout>
   );

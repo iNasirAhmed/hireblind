@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Form } from '@/components/ui/form';
 import { Field, Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
-import { AuthLayout, FormError } from '@/components/auth/AuthLayout';
+import { AuthLayout, FormError, authButton, authControl } from '@/components/auth/AuthLayout';
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -42,19 +42,19 @@ export default function ResetPassword() {
   const footer = <><Link to="/forgot-password" className="font-medium text-brand hover:underline">Request a new link</Link></>;
 
   return (
-    <AuthLayout scene="recover" title="Choose a new password" description="This replaces your old password straight away." footer={footer}>
+    <AuthLayout scene="recover" tabTitle="Choose a new password" title={<><em>Choose</em> a new password.</>} description="This replaces your old password straight away." footer={footer}>
       {!token ? (
         <FormError message="This link is missing its reset code. Open the link from the email again, or request a new one." />
       ) : (
-        <Form onSubmit={submit} className="space-y-4">
+        <Form onSubmit={submit} className="space-y-5">
           <FormError message={error} />
           <Field label="New password" htmlFor="password" required hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}>
-            <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={MIN_PASSWORD_LENGTH} maxLength={128} required autoFocus />
+            <Input id="password" type="password" autoComplete="new-password" className={authControl} value={password} onChange={(e) => setPassword(e.target.value)} minLength={MIN_PASSWORD_LENGTH} maxLength={128} required autoFocus />
           </Field>
           <Field label="Confirm new password" htmlFor="confirm" required>
-            <Input id="confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+            <Input id="confirm" type="password" autoComplete="new-password" className={authControl} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
           </Field>
-          <Button type="submit" variant="primary" className="w-full" loading={loading}>Change password</Button>
+          <Button type="submit" variant="primary" className={authButton} loading={loading}>Change password</Button>
         </Form>
       )}
     </AuthLayout>

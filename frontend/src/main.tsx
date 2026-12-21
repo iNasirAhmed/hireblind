@@ -1,16 +1,14 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { GoogleOAuthProvider } from '@react-oauth/google';
 import '@fontsource-variable/geist/index.css';
 import '@fontsource-variable/newsreader/index.css';
+// The italic is used for one word in the headlines of the sign-in pages.
+import '@fontsource-variable/newsreader/wght-italic.css';
 import './index.css';
 import App from './App';
-import { GOOGLE_CLIENT_ID } from './lib/google';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
-      <App />
-    </GoogleOAuthProvider>
+    <App />
   </React.StrictMode>
 );
