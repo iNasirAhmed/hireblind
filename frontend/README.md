@@ -95,4 +95,10 @@ components. CI runs lint, tests and the build on every pull request.
   messages appear under the fields in our own wording instead of browser bubbles.
 * Role checks in the UI only hide controls; the API enforces the same rules.
 
-Google sign-in is shown only when `VITE_GOOGLE_CLIENT_ID` is set (see `.env.example`).
+## Signing in
+
+The sign-in page asks for the email first, then offers the password or, when the server can
+send email, a 6-digit code. Buttons for Google and LinkedIn appear when the server says they
+are switched on (`GET /api/auth/providers`); nothing about them is built into the frontend,
+and no third-party script is loaded. Pressing one leaves the app for the provider and comes
+back to `/auth/callback`, which collects the session from the server.

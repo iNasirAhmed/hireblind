@@ -6,7 +6,10 @@ export const api = axios.create({
 });
 
 /** Endpoints that must never carry (or try to refresh) the user's access token. */
-const PUBLIC_AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/register', '/auth/google', '/auth/accept-invite', '/auth/forgot-password', '/auth/reset-password'];
+const PUBLIC_AUTH_PATHS = [
+  '/auth/login', '/auth/refresh', '/auth/register', '/auth/accept-invite', '/auth/forgot-password', '/auth/reset-password',
+  '/auth/providers', '/auth/email-code', '/auth/oauth/',
+];
 
 const isPublicAuthRequest = (url?: string) => !!url && PUBLIC_AUTH_PATHS.some((path) => url.includes(path));
 
