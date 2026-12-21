@@ -136,15 +136,22 @@ public class SignInController {
                                          @RequestParam(required = false) String code,
                                          @RequestParam(required = false) String state,
                                          @RequestParam(required = false) String error,
+                                         @RequestParam(name = "error_description", required = false) String errorDescription,
                                          @CookieValue(name = STATE_COOKIE, required = false) String expectedState) {
         // The reply must belong to a sign-in this browser started. Checked before anything else.
         if (expectedState == null || state == null || !sameValue(expectedState, state)) {
-            log.info("Refused a {} sign-in reply that this browser did not start", provider);
+            log.info("Refused a {} sign-in reply that this browser did not start", printable(provider));
             return backToApp("expired");
         }
         if (error != null || code == null || code.isBlank()) {
             // access_denied (Google) and user_cancelled_* (LinkedIn): the visitor pressed Cancel.
             boolean cancelled = error != null && (error.equals("access_denied") || error.startsWith("user_cancelled"));
+            if (!cancelled) {
+                // Usually a setting at the provider: a product not added, a scope not granted.
+                // The visitor only sees "could not be completed"; whoever runs the site needs the reason.
+                log.warn("{} sent the visitor back without a code: {} ({})",
+                        printable(provider), printable(error), printable(errorDescription));
+            }
             return backToApp(cancelled ? "cancelled" : "failed");
         }
         try {
@@ -214,6 +221,15 @@ public class SignInController {
                 .maxAge(maxAge)
                 .build()
                 .toString();
+    }
+
+    /** Text from an address, made safe to write to the log: no line breaks, nothing unusual, not too long. */
+    static String printable(String value) {
+        if (value == null || value.isBlank()) {
+            return "no reason given";
+        }
+        String cleaned = value.replaceAll("[^A-Za-z0-9 _.,:;&\"'()/-]", "?");
+        return cleaned.length() > 200 ? cleaned.substring(0, 200) + "…" : cleaned;
     }
 
     private static boolean sameValue(String a, String b) {
