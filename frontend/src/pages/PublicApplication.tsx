@@ -11,6 +11,7 @@ import { Form } from '@/components/ui/form';
 import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { Wordmark } from '@/components/ui/brand';
 import { Badge } from '@/components/ui/badge';
+import { Prose } from '@/components/ui/prose';
 import { ErrorState, Skeleton } from '@/components/ui/page';
 import { BarAskew, BarAvatar, OneBehindBar } from '@/components/illustrations/Redaction';
 
@@ -126,7 +127,7 @@ export default function PublicApplication() {
         </p>
       )}
 
-      {data.description && <p className="mt-8 whitespace-pre-wrap text-md leading-7">{data.description}</p>}
+      {data.description && <Prose text={data.description} className="mt-8 text-md" />}
 
       {data.requiredSkills && data.requiredSkills.length > 0 && (
         <section className="mt-8">

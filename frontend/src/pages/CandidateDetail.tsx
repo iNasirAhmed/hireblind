@@ -9,7 +9,7 @@ import { useCampaign, useSubmissions } from '@/lib/queries';
 import { useHotkeys } from '@/lib/useHotkeys';
 import { useCountUp } from '@/lib/motion';
 import { useAction } from '@/lib/useAction';
-import { STAGES, candidateAlias, candidateRoute, formatDate, formatDateTime, hostLabel, jobRoute, processingStatus, sentenceCase, stageKey } from '@/lib/display';
+import { STAGES, candidateAlias, candidateRoute, formatRelativeDay, formatDateTime, hostLabel, jobRoute, processingStatus, sentenceCase, stageKey } from '@/lib/display';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import type { CandidateNote, CandidateProfile, CandidateScore, Submission } from '@/lib/types';
 import { Button } from '@/components/ui/button';
@@ -211,17 +211,24 @@ export default function CandidateDetail() {
         meta={
           <>
             {revealed && <span>Reviewed as {alias}</span>}
-            <span>Received {formatDate(candidate.receivedAt)}</span>
-            <Badge tone={status.tone}>{status.label}</Badge>
+            <span title={formatDateTime(candidate.receivedAt)}>Received {formatRelativeDay(candidate.receivedAt).replace(/^[TY]/, (c) => c.toLowerCase())}</span>
+            {/* "Scored" is the ordinary state, so it is not worth a badge; anything else is. */}
+            {candidate.processingStatus !== 'COMPLETED' && <Badge tone={status.tone}>{status.label}</Badge>}
             <StageBadge submission={candidate} />
+            {candidate.flaggedSuspicious && <Badge tone="warning"><ShieldAlert aria-hidden /> Flagged</Badge>}
           </>
         }
       />
 
       {candidate.flaggedSuspicious && (
-        <Callout tone="warning" icon={<ShieldAlert />} title="This application was flagged">
-          Text that looked like an attempt to manipulate automated scoring was found and removed before scoring. Review the result with care.
-          {isAdmin && candidate.flagReason && <span className="mt-1 block font-mono text-xs">{sentenceCase(candidate.flagReason.split(',')[0])}</span>}
+        <Callout tone="warning" icon={<ShieldAlert />} title="Read this score with care">
+          The application contained text that looked like an attempt to steer the automated scoring. It was removed before the candidate was scored, so the score reflects the rest of the application.
+          {isAdmin && candidate.flagReason && (
+            <span className="mt-2.5 flex flex-wrap items-center gap-2">
+              <span className="text-xs">What was found</span>
+              <Badge>{sentenceCase(candidate.flagReason.split(',')[0])}</Badge>
+            </span>
+          )}
         </Callout>
       )}
       {candidate.processingStatus === 'FAILED' && (
@@ -279,7 +286,7 @@ export default function CandidateDetail() {
               <div>
                 <SubHeading>Professional summary</SubHeading>
                 {profile.isLoading ? <Skeleton className="mt-2 h-20 w-full" /> : (
-                  <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6">{profile.data?.experienceSummary || 'No summary available.'}</p>
+                  <p className="mt-1.5 max-w-prose whitespace-pre-wrap text-sm leading-7">{profile.data?.experienceSummary || 'No summary available.'}</p>
                 )}
               </div>
               <div>

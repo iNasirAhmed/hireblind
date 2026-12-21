@@ -12,7 +12,7 @@ import type { Campaign, Submission } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input, Field } from '@/components/ui/input';
-import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
+import { Avatar, Score, StageBadge, Reference, RelativeDate } from '@/components/ui/candidate';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, LoadingRows, PageHeader, Skeleton, SubHeading } from '@/components/ui/page';
 import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
@@ -21,6 +21,7 @@ import { toast } from '@/components/ui/toast';
 import { RejectDialog } from '@/components/hiring/RejectDialog';
 import { JobInsights } from '@/components/hiring/JobInsights';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Prose } from '@/components/ui/prose';
 import { cn } from '@/lib/utils';
 
 type Tab = 'candidates' | 'pipeline' | 'insights' | 'details';
@@ -265,8 +266,8 @@ export default function CampaignDetail() {
                       <div className="flex items-center gap-2.5">
                         <Avatar hidden />
                         <div className="min-w-0">
-                          <Link to={candidateRoute(candidate.id)} className="whitespace-nowrap font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
-                            {candidateAlias(candidate)}
+                          <Link to={candidateRoute(candidate.id)} className="whitespace-nowrap hover:underline" onClick={(e) => e.stopPropagation()}>
+                            <Reference submission={candidate} />
                           </Link>
                           {candidate.flaggedSuspicious && (
                             <p className="flex items-center gap-1 text-xs text-warning"><ShieldAlert className="size-3" aria-hidden /> Flagged for review</p>
@@ -276,7 +277,7 @@ export default function CampaignDetail() {
                     </Td>
                     <Td><Score value={candidate.matchScore} /></Td>
                     <Td><StageBadge submission={candidate} /></Td>
-                    <Td className="whitespace-nowrap text-muted-foreground">{formatDate(candidate.receivedAt)}</Td>
+                    <Td className="whitespace-nowrap text-muted-foreground"><RelativeDate value={candidate.receivedAt} /></Td>
                     <Td onClick={(e) => e.stopPropagation()}>
                       <div className="flex justify-end gap-1.5">{rowActions(candidate)}</div>
                     </Td>
@@ -381,7 +382,7 @@ export default function CampaignDetail() {
                           )}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-sm font-medium">{candidateAlias(candidate)}</span>
+                            <span className="truncate text-sm"><Reference submission={candidate} /></span>
                             {candidate.flaggedSuspicious && <ShieldAlert className="size-3.5 shrink-0 text-warning" aria-label="Flagged for review" />}
                           </div>
                           <Score value={candidate.matchScore} className="mt-1.5" />
@@ -454,7 +455,7 @@ function JobDetails({ job, backupSlots, isAdmin }: { job: Campaign; backupSlots:
           />
           <div>
             <SubHeading>Description</SubHeading>
-            <p className="mt-1.5 max-w-3xl whitespace-pre-wrap text-sm leading-6">{job.description || 'No description provided.'}</p>
+            {job.description ? <Prose text={job.description} className="mt-2 text-sm" /> : <p className="mt-1.5 text-sm text-muted-foreground">No description provided.</p>}
           </div>
           <div>
             <SubHeading>Required skills</SubHeading>

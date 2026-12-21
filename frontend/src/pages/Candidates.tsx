@@ -2,12 +2,12 @@ import { useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Download, Search, ShieldAlert, Users } from 'lucide-react';
 import { useCampaigns, useSubmissions } from '@/lib/queries';
-import { STAGES, candidateAlias, candidateRoute, formatDate, jobRoute, stageKey, type StageKey } from '@/lib/display';
+import { STAGES, candidateAlias, candidateRoute, jobRoute, stageKey, type StageKey } from '@/lib/display';
 import { getErrorMessage } from '@/lib/errors';
 import { downloadCsv } from '@/lib/csv';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
-import { Avatar, Score, StageBadge } from '@/components/ui/candidate';
+import { Avatar, Score, StageBadge, Reference, RelativeDate } from '@/components/ui/candidate';
 import { Card, EmptyState, ErrorState, LoadingRows, PageHeader } from '@/components/ui/page';
 import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
 
@@ -123,8 +123,8 @@ export default function Candidates() {
                     <div className="flex items-center gap-2.5">
                       <Avatar hidden />
                       <div className="min-w-0">
-                        <Link to={candidateRoute(candidate.id)} className="whitespace-nowrap font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
-                          {candidateAlias(candidate)}
+                        <Link to={candidateRoute(candidate.id)} className="whitespace-nowrap hover:underline" onClick={(e) => e.stopPropagation()}>
+                          <Reference submission={candidate} />
                         </Link>
                         {candidate.flaggedSuspicious && (
                           <p className="flex items-center gap-1 text-xs text-warning"><ShieldAlert className="size-3" aria-hidden /> Flagged for review</p>
@@ -143,7 +143,7 @@ export default function Candidates() {
                   </Td>
                   <Td><Score value={candidate.matchScore} /></Td>
                   <Td><StageBadge submission={candidate} /></Td>
-                  <Td className="whitespace-nowrap text-muted-foreground">{formatDate(candidate.receivedAt)}</Td>
+                  <Td className="whitespace-nowrap text-muted-foreground"><RelativeDate value={candidate.receivedAt} /></Td>
                 </Tr>
               ))}
             </TBody>

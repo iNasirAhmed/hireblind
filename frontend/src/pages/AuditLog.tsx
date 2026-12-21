@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ScrollText } from 'lucide-react';
 import { api } from '@/lib/api';
-import { actorLabel, auditAction, auditEntity, candidateRoute, formatDateTime, jobRoute } from '@/lib/display';
+import { actorLabel, auditAction, auditEntity, candidateRoute, formatDateTime, formatRelativeDay, jobRoute } from '@/lib/display';
+import { useCampaigns, useSubmissions } from '@/lib/queries';
 import { getErrorMessage } from '@/lib/errors';
 import type { AuditEvent } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
+import { Reference } from '@/components/ui/candidate';
 import { Select } from '@/components/ui/input';
 import { Card, EmptyState, ErrorState, LoadingRows, PageHeader } from '@/components/ui/page';
 import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
@@ -23,6 +25,9 @@ function entityLink(event: AuditEvent) {
 
 export default function AuditLog() {
   const [action, setAction] = useState('');
+  // Used to show what an entry is about by the name people know it by, not by its id.
+  const submissions = useSubmissions();
+  const campaigns = useCampaigns();
 
   const events = useQuery<AuditEvent[]>({
     queryKey: ['audit-events'],
@@ -57,26 +62,35 @@ export default function AuditLog() {
           <>
             <Table>
               <THead>
-                <tr><Th>When</Th><Th>Action</Th><Th>By</Th><Th>On</Th><Th>Reference</Th></tr>
+                <tr><Th>When</Th><Th>Action</Th><Th>By</Th><Th>On</Th></tr>
               </THead>
               <TBody>
                 {visible.map((event) => {
                   const link = entityLink(event);
+                  const candidate = event.entityType === 'SUBMISSION' ? submissions.data?.find((item) => item.id === event.entityId) : undefined;
+                  const job = event.entityType === 'CAMPAIGN' ? campaigns.data?.find((item) => item.id === event.entityId) : undefined;
+                  const time = new Date(event.timestamp).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
                   return (
-                    <Tr key={event.id}>
-                      <Td className="whitespace-nowrap text-muted-foreground">{formatDateTime(event.timestamp)}</Td>
+                    // The trace reference is for support, so it stays out of the way in the row's tooltip.
+                    <Tr key={event.id} title={event.correlationId ? `Trace reference ${event.correlationId}` : undefined}>
+                      <Td className="whitespace-nowrap">
+                        <time dateTime={event.timestamp} title={formatDateTime(event.timestamp)}>
+                          {formatRelativeDay(event.timestamp)} <span className="tabular text-muted-foreground">{time}</span>
+                        </time>
+                      </Td>
                       <Td><Badge tone={SENSITIVE.has(event.actionType) ? 'warning' : 'neutral'}>{auditAction(event.actionType)}</Badge></Td>
                       <Td>{actorLabel(event.actorType, event.actorId)}</Td>
                       <Td>
-                        {link ? (
-                          <Link to={link} className="hover:underline">{auditEntity(event.entityType)}</Link>
+                        {candidate ? (
+                          <Link to={candidateRoute(candidate.id)} className="hover:underline"><Reference submission={candidate} /></Link>
+                        ) : job ? (
+                          <Link to={jobRoute(job.id)} className="hover:underline">{job.title}</Link>
                         ) : (
-                          auditEntity(event.entityType)
+                          <>
+                            {link ? <Link to={link} className="hover:underline">{auditEntity(event.entityType)}</Link> : auditEntity(event.entityType)}
+                            <span className="ml-1.5 font-mono text-xs text-muted-foreground" title={event.entityId}>{event.entityId.slice(0, 8)}</span>
+                          </>
                         )}
-                        <span className="ml-1.5 font-mono text-xs text-muted-foreground" title={event.entityId}>{event.entityId.slice(0, 8)}</span>
-                      </Td>
-                      <Td className="font-mono text-xs text-muted-foreground" title={event.correlationId ?? undefined}>
-                        {event.correlationId ? event.correlationId.slice(0, 8) : '—'}
                       </Td>
                     </Tr>
                   );

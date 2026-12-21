@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, ChevronRight } from 'lucide-react';
+import { AlertCircle, ChevronRight, Info, TriangleAlert } from 'lucide-react';
 import { Button } from './button';
 import { usePageTitle } from '@/lib/usePageTitle';
 import { cn } from '@/lib/utils';
@@ -155,7 +155,10 @@ export function LoadingRows({ rows = 5 }: { rows?: number }) {
   );
 }
 
-/** Inline notice for page-level information, warnings and errors. */
+/**
+ * Inline notice for page-level information, warnings and errors. The panel itself stays
+ * neutral; only the small icon carries the tone, so a warning informs without shouting.
+ */
 export function Callout({
   tone = 'neutral',
   icon,
@@ -169,20 +172,20 @@ export function Callout({
   children?: ReactNode;
   action?: ReactNode;
 }) {
-  const tones = {
-    neutral: 'border-transparent bg-background',
-    brand: 'border-brand/20 bg-brand-subtle',
-    warning: 'border-warning/30 bg-warning-subtle',
-    danger: 'border-danger/25 bg-danger-subtle',
+  const chip = {
+    neutral: 'bg-muted text-muted-foreground',
+    brand: 'bg-brand-subtle text-brand',
+    warning: 'bg-warning-subtle text-warning',
+    danger: 'bg-danger-subtle text-danger',
   };
-  const iconTones = { neutral: 'text-muted-foreground', brand: 'text-brand', warning: 'text-warning', danger: 'text-danger' };
+  const fallback = { neutral: <Info />, brand: <Info />, warning: <TriangleAlert />, danger: <AlertCircle /> };
   return (
-    <div className={cn('flex flex-col gap-3 rounded-lg border px-4 py-3 sm:flex-row sm:items-center sm:justify-between', tones[tone])}>
-      <div className="flex min-w-0 gap-3">
-        {icon && <span className={cn('mt-0.5 shrink-0 [&_svg]:size-4', iconTones[tone])}>{icon}</span>}
-        <div className="min-w-0 text-sm">
-          {title && <p className="font-medium text-foreground">{title}</p>}
-          {children && <div className="text-muted-foreground">{children}</div>}
+    <div role={tone === 'danger' ? 'alert' : 'note'} className="flex flex-col gap-4 rounded-lg bg-background p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+      <div className="flex min-w-0 gap-3.5">
+        <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4', chip[tone])} aria-hidden>{icon ?? fallback[tone]}</span>
+        <div className="min-w-0 pt-1">
+          {title && <p className="text-sm font-medium text-foreground">{title}</p>}
+          {children && <div className="mt-1 max-w-prose text-sm leading-6 text-muted-foreground">{children}</div>}
         </div>
       </div>
       {action && <div className="shrink-0">{action}</div>}

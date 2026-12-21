@@ -15,6 +15,19 @@ export function formatDate(value?: string | null) {
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** "Today", "Yesterday", "3 days ago", then the date. Easier to scan down a list than full dates. */
+export function formatRelativeDay(value?: string | null) {
+  if (!value) return DASH;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return DASH;
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days > 1 && days < 7) return `${days} days ago`;
+  return formatDate(value);
+}
+
 export function formatDateTime(value?: string | null) {
   if (!value) return DASH;
   const date = new Date(value);

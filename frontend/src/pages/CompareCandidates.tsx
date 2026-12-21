@@ -2,11 +2,11 @@ import type { ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Check, Minus, ShieldAlert } from 'lucide-react';
 import { useCampaign, useProfiles, useScores, useSubmissions } from '@/lib/queries';
-import { candidateAlias, candidateRoute, jobRoute } from '@/lib/display';
+import { candidateRoute, jobRoute } from '@/lib/display';
 import { getErrorMessage } from '@/lib/errors';
 import type { Submission } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { Avatar, StageBadge } from '@/components/ui/candidate';
+import { Avatar, StageBadge, Reference } from '@/components/ui/candidate';
 import { Card, EmptyState, ErrorState, PageHeader, Skeleton } from '@/components/ui/page';
 import { cn } from '@/lib/utils';
 
@@ -90,7 +90,7 @@ export default function CompareCandidates() {
               <div key={candidate.id} className="flex items-center gap-3">
                 <Avatar hidden size="lg" />
                 <div className="min-w-0">
-                  <Link to={candidateRoute(candidate.id)} className="block truncate text-md font-semibold text-foreground hover:underline">{candidateAlias(candidate)}</Link>
+                  <Link to={candidateRoute(candidate.id)} className="block truncate text-md font-semibold text-foreground hover:underline"><Reference submission={candidate} /></Link>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <StageBadge submission={candidate} />
                     {candidate.flaggedSuspicious && <span className="flex items-center gap-1 text-xs text-warning"><ShieldAlert className="size-3" aria-hidden /> Flagged</span>}
