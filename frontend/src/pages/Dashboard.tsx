@@ -96,7 +96,6 @@ export default function Dashboard() {
               icon={<Briefcase />}
               title="No open jobs"
               description={isAdmin ? 'Create a job and publish it to start receiving applications.' : 'An admin has not published a job yet.'}
-              action={isAdmin && <Button variant="primary" size="sm" onClick={() => navigate('/jobs/new')}><Plus /> New job</Button>}
             />
           ) : (
             <Table>
