@@ -50,8 +50,13 @@ services:
     environment:
       <<: [*service-secrets, *mail-settings]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hireblind_iam
+      # Sign in with Google / LinkedIn. Each is offered once its id and secret are both set.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      # Where the web app is served; used for the links in invitation and reset emails.
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      LINKEDIN_CLIENT_ID: ${LINKEDIN_CLIENT_ID:-}
+      LINKEDIN_CLIENT_SECRET: ${LINKEDIN_CLIENT_SECRET:-}
+      # Where the web app is served; used for the links in emails and for the address
+      # Google and LinkedIn send people back to.
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:5173}
 
   campaign-service:

@@ -48,13 +48,39 @@ unassigned and are not scored. One sample contains a hidden prompt-injection lin
 
 * The gateway and nginx are bound to `127.0.0.1`; the tunnel is the only public path.
 * nginx forwards the visitor's address (`CF-Connecting-IP`) so per-client rate limiting works.
-* Rebuild the frontend after changing `frontend/.env.local` (for example `VITE_GOOGLE_CLIENT_ID`).
+* Sign-in settings are read by the backend only; the frontend needs no rebuild when they change.
+
+## Sign in with Google or LinkedIn
+
+Both are off until their credentials are in `.env`. To switch one on:
+
+1. Create the credentials with the provider.
+   * **Google**: <https://console.cloud.google.com/apis/credentials> → *Create credentials* →
+     *OAuth client ID* → application type *Web application*. The consent screen needs an app
+     name and a support email; while it is in *Testing*, only the test users you list can sign in.
+   * **LinkedIn**: <https://www.linkedin.com/developers/apps> → create an app → *Products* →
+     add *Sign In with LinkedIn using OpenID Connect*.
+2. Register the return address, exactly as written, with `APP_PUBLIC_URL` being the address
+   people use to reach the site:
+   * Google, under *Authorised redirect URIs*: `https://hireblind.in/api/auth/oauth/google/callback`
+   * LinkedIn, under *Auth → Authorized redirect URLs*: `https://hireblind.in/api/auth/oauth/linkedin/callback`
+3. Put the id and secret in `.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+   `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`) and restart the sign-in service:
+
+   ```bash
+   docker compose -f docker-compose.yml -f deploy/demo/docker-compose.demo.yml up -d iam-service
+   ```
+
+The buttons then appear on the sign-in and sign-up pages. A person is matched to their
+HireBlind account by the email address the provider has verified; someone with no account is
+asked for a company name and gets a new workspace.
 
 ## Email
 
 The overlay starts a mail catcher (Mailpit). With `MAIL_HOST=mailpit` and `MAIL_PORT=1025` in
-`.env`, every email the services send (invitations, password resets, messages to applicants) is
-caught and can be read at <http://localhost:8025>. Nothing is delivered to a real inbox.
+`.env`, every email the services send (invitations, password resets, sign-in codes, messages to
+applicants) is caught and can be read at <http://localhost:8025>. Nothing is delivered to a real
+inbox, so a sign-in code can only be read there.
 
 To send real email, point `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME` and `MAIL_PASSWORD` at an
 SMTP provider, set `MAIL_SMTP_AUTH=true` and `MAIL_SMTP_STARTTLS=true`, and set `APP_PUBLIC_URL`

@@ -33,7 +33,6 @@ docker compose up --build -d
 docker compose ps             # wait until all services are healthy
 
 cd frontend
-cp .env.example .env.local    # optional: VITE_GOOGLE_CLIENT_ID for Google sign-in
 npm ci && npm run dev         # http://localhost:5173
 ```
 
@@ -46,10 +45,12 @@ to start without `JWT_SECRET` and a database password. Optional features:
 
 | Feature | Variables |
 | :--- | :--- |
-| Google sign-in | `GOOGLE_CLIENT_ID` (backend) and `VITE_GOOGLE_CLIENT_ID` (frontend) |
+| Sign in with Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Sign in with LinkedIn | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` |
+| Sign in with an emailed code | `MAIL_*` (offered whenever outgoing email is configured) |
 | LLM scoring | `LLM_API_KEY`, `LLM_MODEL_NAME` |
 | Email ingestion | `IMAP_ENABLED=true`, `INGESTION_TENANT_ID`, `IMAP_*` |
-| Candidate notifications | `MAIL_*` |
+| Email: invitations, resets, candidate notifications | `MAIL_*`, `APP_PUBLIC_URL` |
 
 ## Testing
 
