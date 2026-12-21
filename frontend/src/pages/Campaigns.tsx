@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Briefcase, Plus, Search, ExternalLink, Link2 } from 'lucide-react';
+import { Briefcase, ChevronDown, ExternalLink, Link2, Plus, Search } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { hasAdminPrivileges } from '@/lib/roles';
 import { useCampaigns, useSubmissionStats, useTenant } from '@/lib/queries';
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { ActionsMenu, ActionsMenuItem } from '@/components/ui/menu';
 import { Card, EmptyState, ErrorState, LoadingRows, PageHeader } from '@/components/ui/page';
 import { TBody, THead, Table, Td, Th, Tr } from '@/components/ui/table';
 import { Tabs } from '@/components/ui/tabs';
@@ -48,23 +49,25 @@ export default function Campaigns() {
     }
   };
 
-  const newJobButton = (
-    <>
-      {careersUrl && (
-        <>
-          <Button onClick={copyCareersLink} title={`Copy the link to your public careers page: ${careersUrl}`}><Link2 /> Careers page</Button>
-          <Button asChild size="icon" className="size-9" title="Open your careers page">
-            <a href={careersUrl} target="_blank" rel="noreferrer" aria-label="Open your careers page"><ExternalLink /></a>
-          </Button>
-        </>
-      )}
-      {isAdmin && <Button variant="primary" onClick={() => navigate('/jobs/new')}><Plus /> New job</Button>}
-    </>
+  // The careers page gets one control: its two actions, copying the link and opening it, are in a menu.
+  const careersMenu = careersUrl && (
+    <ActionsMenu trigger={<Button>Careers page <ChevronDown className="text-muted-foreground" aria-hidden /></Button>}>
+      <ActionsMenuItem onSelect={() => void copyCareersLink()}><Link2 /> Copy link</ActionsMenuItem>
+      <ActionsMenuItem onSelect={() => window.open(careersUrl, '_blank', 'noopener,noreferrer')}><ExternalLink /> Open in a new tab</ActionsMenuItem>
+    </ActionsMenu>
   );
+  const newJobButton = isAdmin && <Button variant="primary" onClick={() => navigate('/jobs/new')}><Plus /> New job</Button>;
+  // With no jobs there is nothing to list on a careers page, and the one thing to do is offered
+  // once, in the middle of the page, not a second time in the header.
+  const noJobsYet = campaigns.isSuccess && jobs.length === 0;
 
   return (
     <>
-      <PageHeader title="Jobs" description="Every role your company is hiring for, and how many candidates each has." actions={newJobButton} />
+      <PageHeader
+        title="Jobs"
+        description="Every role your company is hiring for, and how many candidates each has."
+        actions={!noJobsYet && <>{jobs.length > 0 && careersMenu}{newJobButton}</>}
+      />
 
       <Tabs<Filter>
         label="Filter jobs by status"
