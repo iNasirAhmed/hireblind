@@ -49,3 +49,13 @@ unassigned and are not scored. One sample contains a hidden prompt-injection lin
 * The gateway and nginx are bound to `127.0.0.1`; the tunnel is the only public path.
 * nginx forwards the visitor's address (`CF-Connecting-IP`) so per-client rate limiting works.
 * Rebuild the frontend after changing `frontend/.env.local` (for example `VITE_GOOGLE_CLIENT_ID`).
+
+## Email
+
+The overlay starts a mail catcher (Mailpit). With `MAIL_HOST=mailpit` and `MAIL_PORT=1025` in
+`.env`, every email the services send (invitations, password resets, messages to applicants) is
+caught and can be read at <http://localhost:8025>. Nothing is delivered to a real inbox.
+
+To send real email, point `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME` and `MAIL_PASSWORD` at an
+SMTP provider, set `MAIL_SMTP_AUTH=true` and `MAIL_SMTP_STARTTLS=true`, and set `APP_PUBLIC_URL`
+to the address people use to reach the site, so the links in emails point there.

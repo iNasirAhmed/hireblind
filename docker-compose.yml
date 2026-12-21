@@ -6,6 +6,17 @@ x-required-secrets: &service-secrets
   SPRING_DATASOURCE_USERNAME: hireblind
   SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
 
+# Outgoing email (invitations, password resets, messages to applicants). While MAIL_HOST is
+# empty nothing is sent and each message is written to the service log instead.
+x-mail: &mail-settings
+  MAIL_HOST: ${MAIL_HOST:-}
+  MAIL_PORT: ${MAIL_PORT:-587}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+  MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
+  MAIL_FROM: ${MAIL_FROM:-HireBlind <no-reply@hireblind.local>}
+
 x-service-defaults: &service-defaults
   restart: unless-stopped
   depends_on:
@@ -37,9 +48,11 @@ services:
     build: ./backend/iam-service
     container_name: hireblind-iam
     environment:
-      <<: *service-secrets
+      <<: [*service-secrets, *mail-settings]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hireblind_iam
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Where the web app is served; used for the links in invitation and reset emails.
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:5173}
 
   campaign-service:
     <<: *service-defaults
@@ -64,7 +77,7 @@ services:
     volumes:
       - resume_storage:/app/resumes
     environment:
-      <<: *service-secrets
+      <<: [*service-secrets, *mail-settings]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hireblind_processing
       AUDIT_SERVICE_URL: http://audit-service:8084
       CAMPAIGN_SERVICE_URL: http://campaign-service:8082
@@ -77,12 +90,6 @@ services:
       IMAP_USERNAME: ${IMAP_USERNAME:-}
       IMAP_PASSWORD: ${IMAP_PASSWORD:-}
       SPRING_TASK_SCHEDULING_POOL_SIZE: 5
-      SPRING_MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
-      SPRING_MAIL_PORT: ${MAIL_PORT:-587}
-      SPRING_MAIL_USERNAME: ${MAIL_USERNAME:-}
-      SPRING_MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
-      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
 
   api-gateway:
     build: ./backend/api-gateway
