@@ -100,7 +100,7 @@ export default function Reports() {
         <Card><LoadingRows rows={4} /></Card>
       ) : (
         <>
-          <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-6 sm:gap-x-8 lg:grid-cols-4">
             <Stat
               label="Decisions made blind"
               value={share == null ? '—' : `${share}%`}

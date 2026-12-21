@@ -3,7 +3,7 @@ import { Briefcase, Plus, Users } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { hasAdminPrivileges } from '@/lib/roles';
 import { useCampaigns, useSubmissionStats, useSubmissions } from '@/lib/queries';
-import { candidateRoute, formatDate, jobRoute, jobStatus } from '@/lib/display';
+import { candidateRoute, formatDate, jobRoute, jobStatus, stageKey } from '@/lib/display';
 import { getErrorMessage } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +29,10 @@ export default function Dashboard() {
   const openJobs = jobs.filter((job) => job.status === 'ACTIVE');
   const awaitingDecision = candidates.filter((c) => c.matchScore != null && (c.pipelineStage ?? 'SCREENED') === 'SCREENED').length;
   const flagged = candidates.filter((c) => c.flaggedSuspicious).length;
+  // Shortlisted candidates, furthest along first: the people the team is actively meeting.
+  const interviewing = candidates
+    .filter((c) => stageKey(c) === 'PRIMARY')
+    .sort((a, b) => Number(!!b.currentStageId) - Number(!!a.currentStageId) || (b.matchScore ?? -1) - (a.matchScore ?? -1));
   const jobTitle = (id?: string | null) => jobs.find((job) => job.id === id)?.title;
   const figure = (loading: boolean, failed: boolean, value: number | undefined) => (loading ? '…' : failed ? '—' : value ?? 0);
 
@@ -45,7 +49,7 @@ export default function Dashboard() {
 
       {isAdmin && <GettingStarted />}
 
-      <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-6 sm:gap-x-8 lg:grid-cols-4">
         <Stat label="Open jobs" value={figure(campaigns.isLoading, campaigns.isError, openJobs.length)} hint={`${jobs.filter((j) => j.status === 'DRAFT').length} in draft`} />
         <Stat label="Candidates" value={figure(stats.isLoading, stats.isError, stats.data?.TOTAL)} hint={`${stats.data?.applicationsWeekly ?? 0} in the last 7 days`} />
         <Stat label="Awaiting a decision" value={figure(submissions.isLoading, submissions.isError, awaitingDecision)} hint="Scored, not yet shortlisted or rejected" />
@@ -53,6 +57,32 @@ export default function Dashboard() {
       </div>
 
       {candidates.length > 0 && <ApplicationsChart submissions={candidates} />}
+
+      {interviewing.length > 0 && (
+        <Card>
+          <CardHeader
+            title="In interviews"
+            description="Candidates on a shortlist, and the step each one is at."
+            actions={<p className="text-sm text-muted-foreground"><span className="tabular font-medium text-foreground">{interviewing.length}</span> on a shortlist</p>}
+          />
+          <ul className="divide-y">
+            {interviewing.slice(0, RECENT_LIMIT).map((candidate) => (
+              <li key={candidate.id}>
+                <Link to={candidateRoute(candidate.id)} className="-mx-3 flex items-center gap-3 rounded-md px-3 py-3 hover:bg-background">
+                  <Avatar hidden />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm"><Reference submission={candidate} /></p>
+                    <p className="truncate text-xs text-muted-foreground">{jobTitle(candidate.campaignId) || 'Job'}</p>
+                  </div>
+                  {candidate.currentStageName
+                    ? <Badge tone="brand">{candidate.currentStageName}</Badge>
+                    : <span className="text-sm text-muted-foreground">Not started</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <div className="grid gap-x-12 gap-y-10 xl:grid-cols-2">
         <Card>

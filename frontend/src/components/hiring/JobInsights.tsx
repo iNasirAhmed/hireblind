@@ -43,7 +43,7 @@ export function JobInsights({ job, candidates, backupSlots }: { job: Campaign; c
 
   return (
     <div className="space-y-12">
-      <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-6 sm:gap-x-8 lg:grid-cols-4">
         <Stat label="Applications" value={candidates.length} hint={`${scored.length} scored`} />
         <Stat label="Average match" value={average ?? '—'} hint="Out of 100, across scored candidates" />
         <Stat label="Shortlist" value={`${shortlisted} of ${job.totalVacancies}`} hint="Places filled" />

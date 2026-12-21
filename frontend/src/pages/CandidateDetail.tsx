@@ -19,12 +19,15 @@ import { Avatar, StageBadge } from '@/components/ui/candidate';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Callout, Card, CardBody, CardHeader, DescriptionList, EmptyState, ErrorState, PageHeader, Skeleton, SubHeading } from '@/components/ui/page';
 import { PlatformIcon } from '@/components/ui/platform-icon';
+import { Tabs } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { Kbd } from '@/components/ui/kbd';
 import { RejectDialog } from '@/components/hiring/RejectDialog';
 import { InterviewPanel } from '@/components/hiring/InterviewPanel';
 import { Field, Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+
+type View = 'profile' | 'interviews' | 'notes';
 
 interface ProfileLink {
   platform: string;
@@ -54,6 +57,8 @@ export default function CandidateDetail() {
   const [revealOpen, setRevealOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // Which part of the page is open. Until the person chooses, it follows where the candidate is.
+  const [chosenView, setChosenView] = useState<View | null>(null);
   const [eraseOpen, setEraseOpen] = useState(false);
   const [eraseConfirm, setEraseConfirm] = useState('');
   // True only for a reveal made on this visit, so the reveal animation never replays on a reload.
@@ -190,6 +195,24 @@ export default function CandidateDetail() {
   const stage = stageKey(candidate);
   const links = parseLinks(candidate.extractedUrlsJson);
 
+  // The page is split into parts so a long record does not become one long scroll.
+  const interviewing = (stage === 'PRIMARY' || stage === 'HIRED') && !!candidate.campaignId;
+  const views: { value: View; label: string; count?: number }[] = [
+    { value: 'profile', label: 'Profile' },
+    ...(interviewing ? [{ value: 'interviews' as const, label: 'Interviews' }] : []),
+    ...(mayDecide ? [{ value: 'notes' as const, label: 'Notes', count: notes.data?.length || undefined }] : []),
+  ];
+  const preferred: View = interviewing && candidate.currentStageId ? 'interviews' : 'profile';
+  const view = views.some((item) => item.value === chosenView) ? chosenView! : preferred;
+
+  // The one action that moves this candidate forward, used in the side panel and in the phone bar.
+  const advance =
+    !mayDecide ? null
+    : stage === 'SCREENED' && candidate.campaignId ? <Button variant="primary" className="flex-1" loading={shortlist.isPending} onClick={() => shortlist.mutate()}>Add to shortlist</Button>
+    : stage === 'BUFFER' ? <Button variant="primary" className="flex-1" loading={moveToPrimary.isPending} onClick={() => moveToPrimary.mutate()}>Move to shortlist</Button>
+    : null;
+  const canReject = mayDecide && stage !== 'REJECTED' && stage !== 'HIRED';
+
   const downloadResume = async () => {
     try {
       const res = await api.get(`/submissions/${id}/resume`, { responseType: 'blob' });
@@ -288,10 +311,14 @@ export default function CandidateDetail() {
             )}
           </section>
 
-          {(stage === 'PRIMARY' || stage === 'HIRED') && candidate.campaignId && (
+          {views.length > 1 && <Tabs<View> label="Candidate sections" value={view} onChange={setChosenView} items={views} />}
+
+          {view === 'interviews' && (
             <InterviewPanel candidate={candidate} job={job.data} mayDecide={mayDecide} isAdmin={isAdmin} />
           )}
 
+          {view === 'profile' && (
+          <>
           <Card>
             <CardHeader title="Background" description="Extracted from the application. Details that could identify the candidate are withheld." />
             <CardBody className="space-y-5">
@@ -360,7 +387,10 @@ export default function CandidateDetail() {
             </Card>
           )}
 
-          {mayDecide && (
+          </>
+          )}
+
+          {view === 'notes' && (
             <Card>
               <CardHeader title="Notes" description="Visible to your hiring team only." />
               <CardBody className="space-y-4">
@@ -470,15 +500,9 @@ export default function CandidateDetail() {
                 <p className="text-xs text-muted-foreground">Your role can view candidates and give interview feedback, but not change their stage.</p>
               ) : stage === 'REJECTED' || stage === 'HIRED' ? null : (
                 <div className="flex flex-col gap-2">
-                  {stage === 'SCREENED' && (
-                    candidate.campaignId ? (
-                      <Button variant="primary" loading={shortlist.isPending} onClick={() => shortlist.mutate()}>Add to shortlist</Button>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">This candidate is not matched to a job, so they cannot be shortlisted.</p>
-                    )
-                  )}
-                  {stage === 'BUFFER' && (
-                    <Button variant="primary" loading={moveToPrimary.isPending} onClick={() => moveToPrimary.mutate()}>Move to shortlist</Button>
+                  {advance}
+                  {stage === 'SCREENED' && !candidate.campaignId && (
+                    <p className="text-xs text-muted-foreground">This candidate is not matched to a job, so they cannot be shortlisted.</p>
                   )}
                   <Button variant="danger-outline" onClick={() => setRejectOpen(true)}>Reject</Button>
                 </div>
@@ -516,6 +540,17 @@ export default function CandidateDetail() {
       <p className="hidden items-center gap-1.5 text-xs text-muted-foreground md:flex">
         Press <Kbd>?</Kbd> for keyboard shortcuts
       </p>
+
+      {/* On a phone the side panel ends up below everything else, so the decision stays pinned to the bottom of the screen. */}
+      {canReject && (
+        <>
+          <div className="h-16 lg:hidden" aria-hidden />
+          <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t bg-card px-4 py-3 lg:hidden">
+            {advance}
+            <Button variant="danger-outline" className="flex-1" onClick={() => setRejectOpen(true)}>Reject</Button>
+          </div>
+        </>
+      )}
 
       <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
         <DialogContent>
