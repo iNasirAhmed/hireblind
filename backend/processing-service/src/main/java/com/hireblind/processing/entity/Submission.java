@@ -92,6 +92,27 @@ public class Submission {
     @Column(name = "rejection_reason", columnDefinition = "TEXT")
     private String rejectionReason;
 
+    /** Text read from an uploaded resume; a public application is scored from it. */
+    @Column(name = "extracted_text", columnDefinition = "TEXT")
+    private String extractedText;
+
+    @Column(name = "scoring_attempts", nullable = false)
+    private int scoringAttempts;
+
+    @Column(name = "rescore_requested", nullable = false)
+    private boolean rescoreRequested;
+
+    /** Name of the interview step in {@code currentStageId}, kept so lists need no second lookup. */
+    @Column(name = "current_stage_name")
+    private String currentStageName;
+
+    @Column(name = "hired_at")
+    private Instant hiredAt;
+
+    /** Copy of the current score, so lists can be sorted and paged without a join. */
+    @Column(name = "match_score")
+    private java.math.BigDecimal matchScore;
+
     @Column(name = "rejected_at")
     private Instant rejectedAt;
 
@@ -209,6 +230,18 @@ public class Submission {
     public String getShortlistedByActorEmail() { return shortlistedByActorEmail; }
     public void setShortlistedByActorEmail(String shortlistedByActorEmail) { this.shortlistedByActorEmail = shortlistedByActorEmail; }
 
+    public String getExtractedText() { return extractedText; }
+    public void setExtractedText(String extractedText) { this.extractedText = extractedText; }
+    public int getScoringAttempts() { return scoringAttempts; }
+    public void setScoringAttempts(int scoringAttempts) { this.scoringAttempts = scoringAttempts; }
+    public boolean isRescoreRequested() { return rescoreRequested; }
+    public void setRescoreRequested(boolean rescoreRequested) { this.rescoreRequested = rescoreRequested; }
+    public String getCurrentStageName() { return currentStageName; }
+    public void setCurrentStageName(String currentStageName) { this.currentStageName = currentStageName; }
+    public Instant getHiredAt() { return hiredAt; }
+    public void setHiredAt(Instant hiredAt) { this.hiredAt = hiredAt; }
+    public java.math.BigDecimal getMatchScore() { return matchScore; }
+    public void setMatchScore(java.math.BigDecimal matchScore) { this.matchScore = matchScore; }
     public String getRejectionReason() { return rejectionReason; }
     public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
 

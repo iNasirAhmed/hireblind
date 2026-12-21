@@ -23,7 +23,9 @@ import java.util.UUID;
 @RequestMapping("/submissions")
 public class ShortlistController {
 
-    public record RejectRequest(@Size(max = 2000, message = "Reason must be at most 2000 characters") String reason) {}
+    public record RejectRequest(@Size(max = 2000, message = "Reason must be at most 2000 characters") String reason,
+                                /** Also email the candidate a short note that they were not selected. */
+                                Boolean notifyCandidate) {}
 
     private final ShortlistService shortlistService;
 
@@ -50,7 +52,7 @@ public class ShortlistController {
     public ResponseEntity<Void> rejectCandidate(@PathVariable UUID id,
                                                 @Valid @RequestBody RejectRequest request,
                                                 @AuthenticationPrincipal AuthenticatedUser user) {
-        shortlistService.rejectCandidate(id, request.reason(), user);
+        shortlistService.rejectCandidate(id, request.reason(), Boolean.TRUE.equals(request.notifyCandidate()), user);
         return ResponseEntity.noContent().build();
     }
 

@@ -214,39 +214,56 @@ public class SubmissionProcessingService {
             ResumeTextSanitizer.SanitizationResult sanitization,
             LlmResponseValidator.ValidationResult validation
     ) {
-        // 1. Create Anonymized Profile
+        saveProfileAndScore(submission, llmResult, sanitization, validation, false);
+
+        attempt.setStatus("SUCCESS");
+        processingAttemptRepository.save(attempt);
+
+        message.setStatus("PROCESSED");
+        incomingMessageRepository.save(message);
+
+        log.info("Successfully processed and saved submission: {}", submission.getId());
+    }
+
+    /**
+     * Stores the anonymised profile and the score for a submission and marks it completed.
+     * Used for resumes that arrive by email and for public applications alike.
+     *
+     * @param identityFromApplicant true when the candidate typed their own name and contact
+     *                              details into the application form; those are then kept, and
+     *                              what the model read from the resume does not replace them
+     */
+    void saveProfileAndScore(
+            Submission submission,
+            LlmResponse llmResult,
+            ResumeTextSanitizer.SanitizationResult sanitization,
+            LlmResponseValidator.ValidationResult validation,
+            boolean identityFromApplicant
+    ) {
+        // 1. Anonymised profile
         AnonymizedProfile profile = new AnonymizedProfile();
         profile.setSubmissionId(submission.getId());
         profile.setNormalizedResumeText(llmResult.getExperienceSummary());
         profile.setExtractedSkillsJson(toJson(llmResult.getExtractedSkills()));
         profile.setExperienceSummary(llmResult.getExperienceSummary());
         profile.setEducationSummaryRedacted(llmResult.getEducationSummary());
-        
-        // Wrap the raw string redact summary inside a structured JSON Object!
         profile.setPiiRedactionSummaryJson(toJson(Map.of("summary", llmResult.getPiiRedactionSummary())));
-        
         profile.setConfidenceScore(java.math.BigDecimal.valueOf(llmResult.getConfidenceScore()));
         profile = profileRepository.save(profile);
 
-        // 2. Create Scoring Result
+        // 2. Score
         ScoringResult score = new ScoringResult();
         score.setSubmissionId(submission.getId());
         score.setCampaignId(submission.getCampaignId());
-        score.setScoreValue(java.math.BigDecimal.valueOf(llmResult.getScoreValue()));
-        score.setExplainabilityTagsJson(toJson(llmResult.getExplainabilityTags()));
-        score.setMatchedSkillsJson(toJson(llmResult.getMatchedSkills()));
-        score.setMissingSkillsJson(toJson(llmResult.getMissingSkills()));
-        score.setSummaryReason(llmResult.getSummaryReason());
-        score.setConfidenceScore(java.math.BigDecimal.valueOf(llmResult.getConfidenceScore()));
-        score.setLlmModelName(llmClientService.getModelName());
-        score.setLlmResponseVersion("v1");
+        applyScore(score, llmResult);
         score = scoringRepository.save(score);
 
-        // 3. Update Submission
-        if (llmResult.getCandidateName() != null && !llmResult.getCandidateName().isBlank()) {
+        // 3. Submission
+        if (!identityFromApplicant && llmResult.getCandidateName() != null && !llmResult.getCandidateName().isBlank()) {
             submission.setRawCandidateName(llmResult.getCandidateName());
         }
-        if (llmResult.getPhone() != null && !llmResult.getPhone().isBlank()) {
+        boolean keepPhone = identityFromApplicant && submission.getPhone() != null && !submission.getPhone().isBlank();
+        if (!keepPhone && llmResult.getPhone() != null && !llmResult.getPhone().isBlank()) {
             submission.setPhone(llmResult.getPhone());
         }
         if (llmResult.getLinkedinUrl() != null && !llmResult.getLinkedinUrl().isBlank()) {
@@ -265,7 +282,6 @@ public class SubmissionProcessingService {
             submission.setExtractedUrlsJson(toJson(llmResult.getExtractedUrls()));
         }
 
-        // Persist Security Columns
         boolean isSuspicious = sanitization.contentRemoved() || validation.suspicious();
         submission.setFlaggedSuspicious(isSuspicious);
         if (isSuspicious) {
@@ -277,24 +293,25 @@ public class SubmissionProcessingService {
         }
         submission.setSanitizedContentRemoved(sanitization.contentRemoved());
         submission.setSanitizationLog(String.join(",", sanitization.triggeredRules()));
-        
-        // Save experience gaps list as JSON array
         submission.setExperienceGapsJson(toJson(llmResult.getExperienceGaps()));
 
         submission.setCurrentProfileId(profile.getId());
         submission.setCurrentScoreId(score.getId());
+        submission.setMatchScore(score.getScoreValue());
         submission.setProcessingStatus(ProcessingStatus.COMPLETED);
         submissionRepository.save(submission);
+    }
 
-        // 4. Update Attempt
-        attempt.setStatus("SUCCESS");
-        processingAttemptRepository.save(attempt);
-
-        // 5. Update Ingestion Message Status
-        message.setStatus("PROCESSED");
-        incomingMessageRepository.save(message);
-
-        log.info("Successfully processed and saved submission: {}", submission.getId());
+    /** Copies what the model said about the match onto a score record, new or existing. */
+    void applyScore(ScoringResult score, LlmResponse llmResult) {
+        score.setScoreValue(java.math.BigDecimal.valueOf(llmResult.getScoreValue()));
+        score.setExplainabilityTagsJson(toJson(llmResult.getExplainabilityTags()));
+        score.setMatchedSkillsJson(toJson(llmResult.getMatchedSkills()));
+        score.setMissingSkillsJson(toJson(llmResult.getMissingSkills()));
+        score.setSummaryReason(llmResult.getSummaryReason());
+        score.setConfidenceScore(java.math.BigDecimal.valueOf(llmResult.getConfidenceScore()));
+        score.setLlmModelName(llmClientService.getModelName());
+        score.setLlmResponseVersion("v1");
     }
 
     void persistFailedResult(IncomingMessage message, Submission submission, ProcessingAttempt attempt, Exception exception) {

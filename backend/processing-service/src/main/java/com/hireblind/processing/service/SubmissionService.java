@@ -3,6 +3,8 @@ package com.hireblind.processing.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hireblind.processing.dto.AnonymizedProfileResponse;
+import com.hireblind.processing.dto.AnswerResponse;
+import com.hireblind.processing.dto.PageResponse;
 import com.hireblind.processing.dto.ApplicationRequest;
 import com.hireblind.processing.dto.CampaignResponse;
 import com.hireblind.processing.dto.CandidateNoteDto;
@@ -24,6 +26,10 @@ import com.hireblind.processing.security.NarrativeNeutralizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -70,8 +76,16 @@ public class SubmissionService {
     /** Applied on read as well as on write, so summaries stored before the rule existed are covered. */
     private final NarrativeNeutralizer neutralizer;
     private final ObjectMapper objectMapper;
+    private final DocumentParsingService documentParsingService;
+    private final Mailer mailer;
 
     public record ResumeDownload(Resource resource, HttpHeaders headers, MediaType mediaType) {}
+
+    /** A resume file sent with a public application. */
+    public record ResumeUpload(byte[] bytes, String filename, String contentType) {}
+
+    private static final long MAX_RESUME_BYTES = 5L * 1024 * 1024;
+    private static final int MAX_PAGE_SIZE = 100;
 
     public SubmissionService(SubmissionRepository submissionRepository,
                              AnonymizedProfileRepository profileRepository,
@@ -81,7 +95,9 @@ public class SubmissionService {
                              AuditClient auditClient,
                              ResumeStorage resumeStorage,
                              NarrativeNeutralizer neutralizer,
-                             ObjectMapper objectMapper) {
+                             ObjectMapper objectMapper,
+                             DocumentParsingService documentParsingService,
+                             Mailer mailer) {
         this.submissionRepository = submissionRepository;
         this.profileRepository = profileRepository;
         this.scoringRepository = scoringRepository;
@@ -91,6 +107,8 @@ public class SubmissionService {
         this.resumeStorage = resumeStorage;
         this.neutralizer = neutralizer;
         this.objectMapper = objectMapper;
+        this.documentParsingService = documentParsingService;
+        this.mailer = mailer;
     }
 
     // ── Queries ──────────────────────────────────────────────────────────────
@@ -120,6 +138,71 @@ public class SubmissionService {
         }
         return submissionRepository.findByTenantIdAndCampaignIdIsNullOrderByReceivedAtDesc(user.tenantId()).stream()
                 .map(s -> toResponse(s, user))
+                .toList();
+    }
+
+    /**
+     * One page of the tenant's candidates, filtered and sorted in the database. Used by the
+     * candidates list, which must stay fast however many people have applied.
+     *
+     * @param stage one of SCREENED, PRIMARY, BUFFER, REJECTED, HIRED, or null for any
+     * @param sort  "score" for best match first; anything else is newest first
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<SubmissionResponse> search(AuthenticatedUser user, String query, UUID campaignId, boolean unmatched,
+                                                   String stage, String sort, int page, int size) {
+        if (user.tenantId() == null) {
+            return new PageResponse<>(List.of(), 0, 0, size);
+        }
+        Specification<Submission> spec = (root, q, cb) -> cb.equal(root.get("tenantId"), user.tenantId());
+        if (campaignId != null) {
+            spec = spec.and((root, q, cb) -> cb.equal(root.get("campaignId"), campaignId));
+        } else if (unmatched) {
+            spec = spec.and((root, q, cb) -> cb.isNull(root.get("campaignId")));
+        }
+        if (query != null && !query.isBlank()) {
+            String pattern = "%" + query.trim().toLowerCase(Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            spec = spec.and((root, q, cb) -> cb.like(cb.lower(root.get("candidateLabel")), pattern, '\\'));
+        }
+        if (stage != null && !stage.isBlank()) {
+            spec = spec.and(stageFilter(stage));
+        }
+
+        boolean byScore = "score".equals(sort);
+        if (byScore) {
+            // Best match first, with unscored candidates at the end. The ordering is written here
+            // because the paging sort cannot express "nulls last"; the count query is left alone.
+            spec = spec.and((root, q, cb) -> {
+                if (q.getResultType() != Long.class && q.getResultType() != long.class) {
+                    q.orderBy(cb.desc(cb.coalesce(root.get("matchScore"), new BigDecimal(-1))), cb.desc(root.get("receivedAt")));
+                }
+                return cb.conjunction();
+            });
+        }
+        int pageSize = Math.max(1, Math.min(MAX_PAGE_SIZE, size));
+        Sort order = byScore ? Sort.unsorted() : Sort.by(Sort.Order.desc("receivedAt"));
+        Page<Submission> result = submissionRepository.findAll(spec, PageRequest.of(Math.max(0, page), pageSize, order));
+        return new PageResponse<>(
+                result.getContent().stream().map(s -> toResponse(s, user)).toList(),
+                result.getTotalElements(), result.getNumber(), pageSize);
+    }
+
+    /** The same stage names the web app shows; shortlisted candidates are split by tier. */
+    private static Specification<Submission> stageFilter(String stage) {
+        return (root, q, cb) -> switch (stage) {
+            case "PRIMARY", "BUFFER" -> cb.and(
+                    cb.equal(root.get("pipelineStage"), "SHORTLISTED"), cb.equal(root.get("shortlistTier"), stage));
+            case "REJECTED", "HIRED" -> cb.equal(root.get("pipelineStage"), stage);
+            case "SCREENED" -> cb.not(root.get("pipelineStage").in("SHORTLISTED", "REJECTED", "HIRED"));
+            default -> cb.disjunction();
+        };
+    }
+
+    /** What the candidate wrote in answer to the job's application questions. */
+    @Transactional(readOnly = true)
+    public List<AnswerResponse> getAnswers(UUID submissionId, AuthenticatedUser user) {
+        return findInTenant(submissionId, user).getAnswers().stream()
+                .map(answer -> new AnswerResponse(answer.getQuestionId(), neutralizer.neutralize(answer.getAnswerText())))
                 .toList();
     }
 
@@ -205,14 +288,28 @@ public class SubmissionService {
 
     // ── Public applications ──────────────────────────────────────────────────
 
+    /** An application with a link to the resume and no file. It is stored but cannot be scored. */
+    public void processApplication(ApplicationRequest request) {
+        processApplication(request, null);
+    }
+
     /**
      * Records an application submitted through the public job page. The campaign must exist
      * and be ACTIVE; the submission inherits the campaign's tenant.
+     *
+     * <p>When a resume file is sent with it, the file is stored and its text is read here; the
+     * application is then scored in the background (see {@link ApplicationScoringService}), so
+     * the applicant gets an answer immediately. Without a file there must at least be a link.
      */
-    public void processApplication(ApplicationRequest request) {
+    public void processApplication(ApplicationRequest request, ResumeUpload resume) {
         CampaignResponse campaign = campaignClient.findById(request.campaignId())
                 .filter(CampaignResponse::isActive)
                 .orElseThrow(() -> new NoSuchElementException("This job is not accepting applications"));
+
+        boolean hasLink = request.resumeUrl() != null && !request.resumeUrl().isBlank();
+        if (resume == null && !hasLink) {
+            throw new IllegalArgumentException("Upload your resume, or give a link to it");
+        }
 
         Submission sub = new Submission();
         sub.setTenantId(campaign.getTenantId());
@@ -221,10 +318,15 @@ public class SubmissionService {
         sub.setRawCandidateName(request.candidateName().trim());
         sub.setRawCandidateEmail(request.candidateEmail().trim().toLowerCase(Locale.ROOT));
         sub.setPhone(request.candidatePhone());
-        // An external link supplied by the applicant. It is never treated as a server file path.
-        sub.setResumeUrl(request.resumeUrl().trim());
+        if (hasLink) {
+            // An external link supplied by the applicant. It is never treated as a server file path.
+            sub.setResumeUrl(request.resumeUrl().trim());
+        }
         sub.setCandidateLabel(CandidateReference.newLabel());
         sub.setProcessingStatus(ProcessingStatus.RECEIVED);
+        if (resume != null) {
+            attachResume(sub, resume);
+        }
 
         if (request.answers() != null) {
             for (ApplicationRequest.AnswerDto ans : request.answers()) {
@@ -237,8 +339,51 @@ public class SubmissionService {
         }
 
         sub = submissionRepository.save(sub);
-        log.info("Application {} received for campaign {}", sub.getId(), campaign.getId());
+        log.info("Application {} received for campaign {} ({})", sub.getId(), campaign.getId(), resume != null ? "resume uploaded" : "link only");
         auditClient.record(AuditClient.Event.bySystem(sub.getTenantId(), "SUBMISSION_RECEIVED", "SUBMISSION", sub.getId()));
+
+        mailer.send(sub.getRawCandidateEmail(), "We received your application for " + campaign.getTitle(),
+                "Hello " + sub.getRawCandidateName() + ",\n\n"
+                        + "Thank you for applying for " + campaign.getTitle() + ". Your application has been received.\n\n"
+                        + "It is reviewed blind: the hiring team sees your skills and experience, not your name or "
+                        + "contact details. Those are shown to them only if they decide to get in touch.\n\n"
+                        + "You do not need to do anything else. If you are shortlisted, the company will contact you at this address.\n\n"
+                        + "HireBlind");
+    }
+
+    /** Checks an uploaded resume, reads its text, stores the file and records both on the submission. */
+    private void attachResume(Submission sub, ResumeUpload resume) {
+        String filename = resume.filename() == null ? "" : resume.filename();
+        String extension = filename.contains(".") ? filename.substring(filename.lastIndexOf('.')).toLowerCase(Locale.ROOT) : "";
+        if (!extension.equals(".pdf") && !extension.equals(".docx")) {
+            throw new IllegalArgumentException("Upload your resume as a PDF or a Word (.docx) file");
+        }
+        if (resume.bytes() == null || resume.bytes().length == 0) {
+            throw new IllegalArgumentException("The resume file is empty");
+        }
+        if (resume.bytes().length > MAX_RESUME_BYTES) {
+            throw new IllegalArgumentException("The resume file is larger than 5 MB");
+        }
+
+        String text = documentParsingService.parseDocument(resume.bytes(), filename);
+        // The parser reports problems in square brackets instead of throwing.
+        if (text == null || text.isBlank() || text.startsWith("[Document")) {
+            throw new IllegalArgumentException(
+                    "We could not read any text in that file. Upload a PDF with selectable text, or a Word document");
+        }
+
+        try {
+            Path stored = resumeStorage.store(UUID.randomUUID().toString(), extension, resume.bytes());
+            sub.setResumeFilePath(stored.toString());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("The resume could not be saved. Please try again");
+        }
+        sub.setResumeOriginalFilename(safeFilename(filename));
+        sub.setResumeFileSizeBytes((long) resume.bytes().length);
+        sub.setResumeContentType(extension.equals(".pdf") ? "application/pdf"
+                : "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        sub.setAttachmentCount(1);
+        sub.setExtractedText(text);
     }
 
     // ── Privacy-sensitive actions ────────────────────────────────────────────
@@ -337,7 +482,9 @@ public class SubmissionService {
             extractedUrlsJson = extractedUrlsJson.replaceAll("\"url\"\\s*:\\s*\"[^\"]+\"", "\"url\":\"[REDACTED]\"");
         }
 
-        BigDecimal matchScore = s.getCurrentScoreId() == null ? null
+        // The score is copied onto the submission; the lookup only covers rows from before that copy existed.
+        BigDecimal matchScore = s.getMatchScore() != null ? s.getMatchScore()
+                : s.getCurrentScoreId() == null ? null
                 : scoringRepository.findById(s.getCurrentScoreId()).map(ScoringResult::getScoreValue).orElse(null);
 
         return new SubmissionResponse(
@@ -358,7 +505,9 @@ public class SubmissionService {
                 s.isSanitizedContentRemoved(),
                 readJson(s.getExperienceGapsJson(), STRING_LIST, List.of()),
                 showPii ? s.getResumeUrl() : null,
-                s.getResumeFilePath() != null
+                s.getResumeFilePath() != null,
+                s.getRejectionReason(), s.getRejectedAt(),
+                s.getCurrentStageId(), s.getCurrentStageName(), s.getHiredAt()
         );
     }
 
