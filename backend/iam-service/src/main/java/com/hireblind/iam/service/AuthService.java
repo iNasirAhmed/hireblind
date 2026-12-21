@@ -4,6 +4,7 @@ import com.hireblind.iam.dto.LoginRequest;
 import com.hireblind.iam.dto.LoginResponse;
 import com.hireblind.iam.dto.RegistrationRequest;
 import com.hireblind.iam.dto.RegistrationResponse;
+import com.hireblind.iam.dto.PublicTenantResponse;
 import com.hireblind.iam.dto.TenantResponse;
 import com.hireblind.iam.dto.UpdateTenantRequest;
 import com.hireblind.iam.dto.UserResponse;
@@ -130,6 +131,19 @@ public class AuthService {
     @Transactional(readOnly = true)
     public TenantResponse getTenant(UUID tenantId) {
         return TenantResponse.from(findTenant(tenantId));
+    }
+
+    /** A company's public name, looked up by slug or by id. Unknown companies are simply not found. */
+    @Transactional(readOnly = true)
+    public PublicTenantResponse getPublicTenant(String slugOrId) {
+        java.util.Optional<Tenant> tenant;
+        try {
+            tenant = tenantRepository.findById(UUID.fromString(slugOrId));
+        } catch (IllegalArgumentException notAnId) {
+            tenant = tenantRepository.findBySlug(slugOrId.toLowerCase(java.util.Locale.ROOT));
+        }
+        return tenant.map(PublicTenantResponse::from)
+                .orElseThrow(() -> new NoSuchElementException("Company not found"));
     }
 
     public TenantResponse updateTenant(UUID tenantId, UpdateTenantRequest request) {

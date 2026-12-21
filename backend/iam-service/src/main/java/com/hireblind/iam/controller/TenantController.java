@@ -1,5 +1,6 @@
 package com.hireblind.iam.controller;
 
+import com.hireblind.iam.dto.PublicTenantResponse;
 import com.hireblind.iam.dto.TenantResponse;
 import com.hireblind.iam.dto.UpdateTenantRequest;
 import com.hireblind.iam.security.AuthenticatedUser;
@@ -8,6 +9,7 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,6 +23,12 @@ public class TenantController {
 
     public TenantController(AuthService authService) {
         this.authService = authService;
+    }
+
+    /** Public: the name of a company, by its slug or id, for its careers page. */
+    @GetMapping("/public/{slugOrId}")
+    public PublicTenantResponse getPublicTenant(@PathVariable String slugOrId) {
+        return authService.getPublicTenant(slugOrId);
     }
 
     /** Any member may read their own company's profile. */

@@ -38,6 +38,7 @@ class TeamServiceTest {
 
     @Mock private UserRepository userRepository;
     @Mock private PasswordEncoder passwordEncoder;
+    @Mock private Mailer mailer;
 
     private JwtService jwtService;
     private TeamService teamService;
@@ -46,13 +47,15 @@ class TeamServiceTest {
     @BeforeEach
     void setUp() {
         jwtService = new JwtService(SECRET, 60_000, 60_000, Duration.ofDays(7));
-        teamService = new TeamService(userRepository, passwordEncoder, jwtService);
+        teamService = new TeamService(userRepository, passwordEncoder, jwtService, mailer, "https://app.example");
 
         Tenant tenant = new Tenant();
         tenant.setId(UUID.randomUUID());
         admin = new User();
         admin.setId(UUID.randomUUID());
         admin.setRole(Role.ADMIN);
+        admin.setFullName("Ada Admin");
+        tenant.setCompanyName("Acme");
         admin.setTenant(tenant);
         lenient().when(passwordEncoder.encode(anyString())).thenReturn("hash");
     }
@@ -73,6 +76,11 @@ class TeamServiceTest {
         var claims = jwtService.validateToken(response.invitationToken(), JwtService.TYPE_INVITATION);
         assertThat(claims.get("tenant_id", String.class)).isEqualTo(admin.getTenant().getId().toString());
         assertThat(response.email()).isEqualTo("new@example.com");
+
+        // The same link is emailed, pointing at the web app rather than at this service.
+        org.mockito.ArgumentCaptor<String> body = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(mailer).send(org.mockito.ArgumentMatchers.eq("new@example.com"), anyString(), body.capture());
+        assertThat(body.getValue()).contains("https://app.example/accept-invite?token=").contains("Acme").contains("a recruiter");
     }
 
     @Test
@@ -127,6 +135,60 @@ class TeamServiceTest {
 
         assertThrows(NoSuchElementException.class, () -> teamService.cancelInvitation(principal(admin), elsewhere.getId()));
         verify(userRepository, never()).delete(any(User.class));
+    }
+
+    @Test
+    void anAdminCanChangeARecruitersRoleButNotGrantOwner() {
+        User recruiter = member(admin.getTenant(), UserStatus.ACTIVE);
+        recruiter.setRole(Role.RECRUITER);
+        when(userRepository.findById(recruiter.getId())).thenReturn(Optional.of(recruiter));
+
+        teamService.changeRole(principal(admin), recruiter.getId(), Role.INTERVIEWER);
+        assertThat(recruiter.getRole()).isEqualTo(Role.INTERVIEWER);
+
+        assertThrows(AccessDeniedException.class, () -> teamService.changeRole(principal(admin), recruiter.getId(), Role.OWNER));
+        assertThat(recruiter.getRole()).isEqualTo(Role.INTERVIEWER);
+    }
+
+    @Test
+    void nobodyCanChangeTheOwnerOrThemselves() {
+        User owner = member(admin.getTenant(), UserStatus.ACTIVE);
+        owner.setRole(Role.OWNER);
+        when(userRepository.findById(owner.getId())).thenReturn(Optional.of(owner));
+        admin.setStatus(UserStatus.ACTIVE);
+        when(userRepository.findById(admin.getId())).thenReturn(Optional.of(admin));
+
+        assertThrows(AccessDeniedException.class, () -> teamService.changeRole(principal(admin), owner.getId(), Role.RECRUITER));
+        assertThrows(AccessDeniedException.class, () -> teamService.removeMember(principal(admin), owner.getId()));
+        assertThrows(AccessDeniedException.class, () -> teamService.removeMember(principal(admin), admin.getId()));
+        assertThrows(AccessDeniedException.class, () -> teamService.changeRole(principal(admin), admin.getId(), Role.RECRUITER));
+    }
+
+    @Test
+    void removingAMemberDisablesTheirAccountAndHidesThemFromTheTeam() {
+        User recruiter = member(admin.getTenant(), UserStatus.ACTIVE);
+        recruiter.setRole(Role.RECRUITER);
+        when(userRepository.findById(recruiter.getId())).thenReturn(Optional.of(recruiter));
+
+        teamService.removeMember(principal(admin), recruiter.getId());
+
+        assertThat(recruiter.getStatus()).isEqualTo(UserStatus.DISABLED);
+        assertThat(recruiter.canSignIn()).isFalse();
+        when(userRepository.findByTenantIdOrderByCreatedAtAsc(admin.getTenant().getId())).thenReturn(java.util.List.of(recruiter));
+        assertThat(teamService.getTeamMembers(admin.getTenant().getId())).isEmpty();
+    }
+
+    @Test
+    void aMemberOfAnotherTenantCannotBeManaged() {
+        Tenant otherTenant = new Tenant();
+        otherTenant.setId(UUID.randomUUID());
+        User elsewhere = member(otherTenant, UserStatus.ACTIVE);
+        elsewhere.setRole(Role.RECRUITER);
+        when(userRepository.findById(elsewhere.getId())).thenReturn(Optional.of(elsewhere));
+
+        assertThrows(NoSuchElementException.class, () -> teamService.removeMember(principal(admin), elsewhere.getId()));
+        assertThrows(NoSuchElementException.class, () -> teamService.changeRole(principal(admin), elsewhere.getId(), Role.ADMIN));
+        assertThat(elsewhere.getStatus()).isEqualTo(UserStatus.ACTIVE);
     }
 
     private static User member(Tenant tenant, UserStatus status) {
