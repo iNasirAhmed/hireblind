@@ -21,3 +21,16 @@ AGENTS.md
 
 # Local demo data
 demo-resumes/
+
+# Terraform: downloaded plugins, state (it can hold secrets) and real settings stay out of git.
+# The lock file (.terraform.lock.hcl) is committed: it pins the exact plugin versions.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.tfbackend
+!*.tfbackend.example
+# Saved plans (terraform plan -out=...) can contain the same secrets as state.
+tfplan
+*.tfplan
